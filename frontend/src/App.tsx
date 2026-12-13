@@ -62,7 +62,6 @@ function MagneticCursor() {
 function ExperienceLoader({ onComplete }: { onComplete: () => void }) {
   const { progress } = useProgress();
   const overlayRef = useRef<HTMLDivElement>(null);
-  const mountedAt = useRef(performance.now());
   const completeRef = useRef(onComplete);
   completeRef.current = onComplete;
   const [counter, setCounter] = useState(0);
@@ -71,9 +70,8 @@ function ExperienceLoader({ onComplete }: { onComplete: () => void }) {
 
   useEffect(() => {
     if (progress < 100 || !overlayRef.current) return;
-    const delay = Math.max(0, 2 - (performance.now() - mountedAt.current) / 1000);
     const timeline = gsap.timeline({
-      delay,
+      delay: 2,
       onComplete: () => completeRef.current(),
     });
     timeline.to(overlayRef.current, {
