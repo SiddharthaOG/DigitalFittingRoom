@@ -56,39 +56,40 @@ float snoise(vec3 v) {
 function sampleSurface(root: THREE.Object3D, garment: boolean) {
   root.updateMatrixWorld(true);
   const meshes: THREE.Mesh[] = [];
-  root.traverse((node) => {
-    if (node instanceof THREE.Mesh && node.geometry?.attributes.position) meshes.push(node);
-  });
-  if (!meshes.length) throw new Error("Morph source asset has no sampleable mesh.");
-  const mesh = meshes[0];
-  const sampler = new MeshSurfaceSampler(mesh).build();
-  const assetBounds = new THREE.Box3().setFromObject(root);
-  const raw: THREE.Vector3[] = [];
-  const point = new THREE.Vector3();
-  const attempts = COUNT * (garment ? 16 : 2);
+  root.traverse((node) => { if (node instanceof THREE.Mesh && node.geometry?.attributes.position) meshes.push(node); });
+  if (!meshes.length) throw new Error("Morph asset has no sampleable mesh.");
+  const vertices: number[] = [], indices: number[] = [];
+  const vertex = new THREE.Vector3();
+  for (const mesh of meshes) {
+    const geometry = mesh.geometry, position = geometry.getAttribute("position"), base = vertices.length / 3;
+    for (let i = 0; i < position.count; i += 1) { vertex.fromBufferAttribute(position, i).applyMatrix4(mesh.matrixWorld); vertices.push(vertex.x, vertex.y, vertex.z); }
+    const index = geometry.getIndex();
+    if (index) { for (let i = 0; i < index.count; i += 1) indices.push(base + index.getX(i)); }
+    else { for (let i = 0; i < position.count; i += 1) indices.push(base + i); }
+  }
+  const combined = new THREE.BufferGeometry();
+  combined.setAttribute("position", new THREE.Float32BufferAttribute(vertices, 3));
+  combined.setIndex(indices); combined.computeVertexNormals();
+  const sampler = new MeshSurfaceSampler(new THREE.Mesh(combined)).build();
+  const assetBounds = new THREE.Box3().setFromBufferAttribute(combined.getAttribute("position") as THREE.BufferAttribute);
+  const raw: THREE.Vector3[] = [], rawNormals: THREE.Vector3[] = [];
+  const point = new THREE.Vector3(), normal = new THREE.Vector3(), attempts = COUNT * (garment ? 24 : 3);
   for (let i = 0; i < attempts && raw.length < COUNT; i += 1) {
-    sampler.sample(point);
-    point.applyMatrix4(mesh.matrixWorld);
-    if (garment) {
-      const height = (point.y - assetBounds.min.y) / Math.max(assetBounds.max.y - assetBounds.min.y, 0.0001);
-      // The source GLB combines the tee and its hanger in one mesh; discard the hanger's top rail.
-      if (height > 0.78) continue;
-    }
-    raw.push(point.clone());
+    sampler.sample(point, normal);
+    if (garment) { const height = (point.y - assetBounds.min.y) / Math.max(assetBounds.max.y - assetBounds.min.y, 0.0001); if (height > 0.78) continue; }
+    raw.push(point.clone()); rawNormals.push(normal.clone().normalize());
   }
-  if (raw.length < COUNT) throw new Error("Could not sample enough points from the garment surface.");
-  const bounds = new THREE.Box3().setFromPoints(raw);
-  const center = bounds.getCenter(new THREE.Vector3());
-  const size = bounds.getSize(new THREE.Vector3());
+  combined.dispose();
+  if (raw.length < COUNT) throw new Error("Could not sample enough points from the GLB surface.");
+  const bounds = new THREE.Box3().setFromPoints(raw), center = bounds.getCenter(new THREE.Vector3()), size = bounds.getSize(new THREE.Vector3());
   const scale = (garment ? 1.82 : 2.48) / Math.max(size.y, 0.0001);
-  const values = new Float32Array(COUNT * 3);
+  const positions = new Float32Array(COUNT * 3), normals = new Float32Array(COUNT * 3);
   for (let i = 0; i < COUNT; i += 1) {
-    const p = raw[i].sub(center).multiplyScalar(scale);
-    values[i * 3] = p.x;
-    values[i * 3 + 1] = p.y;
-    values[i * 3 + 2] = p.z;
+    const offset = i * 3, p = raw[i].sub(center).multiplyScalar(scale), n = rawNormals[i];
+    positions[offset] = p.x; positions[offset + 1] = p.y; positions[offset + 2] = p.z;
+    normals[offset] = n.x; normals[offset + 1] = n.y; normals[offset + 2] = n.z;
   }
-  return values;
+  return { positions, normals };
 }
 
 function makeMorphMaterial() {
@@ -96,8 +97,9 @@ function makeMorphMaterial() {
     uProgress: { value: 0 },
     uTime: { value: 0 },
     uScrollVelocity: { value: 0 },
-    uColorA: { value: new THREE.Color("#f4d8b5") },
-    uColorB: { value: new THREE.Color("#fff4df") },
+    uOpacity: { value: 0 },
+    uColorA: { value: new THREE.Color("#F4F4F0") },
+    uColorB: { value: new THREE.Color("#ff8c7a") },
     uRimColor: { value: new THREE.Color("#d4a373") },
   };
   const material = new THREE.ShaderMaterial({
@@ -111,22 +113,26 @@ function makeMorphMaterial() {
       uniform float uProgress;
       uniform float uTime;
       uniform float uScrollVelocity;
+      attribute vec3 aTargetPosition;
+      attribute vec3 aSourceNormal;
+      attribute vec3 aTargetNormal;
       varying float vSeed;
       varying vec3 vNormal;
       varying vec3 vViewDirection;
       varying vec3 vWorldPosition;
       void main() {
         vec3 sourcePosition = instanceMatrix[3].xyz;
-        vec3 targetPosition = instanceColor * 5.0 - vec3(2.5);
+        vec3 targetPosition = aTargetPosition;
         float seed = fract(sin(dot(sourcePosition, vec3(12.9898, 78.233, 37.719))) * 43758.5453);
         float morph = smoothstep(0.0, 1.0, uProgress);
         float flutter = sin(uTime * 0.7 + seed * 31.0) * (0.006 + abs(uScrollVelocity) * 0.004);
         vec3 flow = vec3(cos(seed * 27.0 + uTime), flutter, sin(seed * 19.0 + uTime * 0.8)) * (0.008 * sin(morph * 3.14159));
-        vec3 localPosition = position * (0.0028 + seed * 0.0016) + (targetPosition - sourcePosition) * morph + flow;
+        vec3 localPosition = position * (0.024 + seed * 0.008) + (targetPosition - sourcePosition) * morph + flow;
         vec4 worldPosition = modelMatrix * instanceMatrix * vec4(localPosition, 1.0);
         vec4 viewPosition = viewMatrix * worldPosition;
         gl_Position = projectionMatrix * viewPosition;
-        vNormal = normalize(mat3(viewMatrix * modelMatrix * instanceMatrix) * normal);
+        vec3 surfaceNormal = normalize(mix(aSourceNormal, aTargetNormal, morph));
+        vNormal = normalize(mat3(viewMatrix * modelMatrix) * surfaceNormal);
         vViewDirection = normalize(-viewPosition.xyz);
         vWorldPosition = worldPosition.xyz;
         vSeed = seed;
@@ -134,6 +140,7 @@ function makeMorphMaterial() {
     `,
     fragmentShader: `
       uniform float uTime;
+      uniform float uOpacity;
       uniform vec3 uColorA;
       uniform vec3 uColorB;
       uniform vec3 uRimColor;
@@ -150,8 +157,9 @@ function makeMorphMaterial() {
         float shimmer = 0.55 + weave * 0.32 + filament * 0.13;
         float rim = pow(1.0 - max(dot(normalize(vNormal), normalize(vViewDirection)), 0.0), 2.4);
         vec3 woven = mix(uColorA, uColorB, clamp(weave * 0.78 + filament * 0.22, 0.0, 1.0));
-        vec3 color = woven * shimmer * 0.72 + uRimColor * rim * 0.42;
-        float alpha = 0.24 + weave * 0.22 + rim * 0.16;
+        float glow = pow(1.0 - abs(dot(normalize(vNormal), normalize(vViewDirection))), 1.35);
+        vec3 color = min(woven * shimmer * 1.15 + uRimColor * (rim * 0.48 + glow * 0.26), vec3(1.65));
+        float alpha = (0.22 + weave * 0.1 + rim * 0.1 + glow * 0.035) * uOpacity;
         gl_FragColor = vec4(color, alpha);
       }
     `,
@@ -169,23 +177,20 @@ export function GarmentHumanMorph({ mobile }: { mobile: boolean }) {
     const source = sampleSurface(garmentScene.clone(true), true);
     const target = sampleSurface(humanScene.clone(true), false);
     const geometry = new THREE.SphereGeometry(1, 4, 3);
+    geometry.setAttribute("aTargetPosition", new THREE.InstancedBufferAttribute(target.positions, 3));
+    geometry.setAttribute("aSourceNormal", new THREE.InstancedBufferAttribute(source.normals, 3));
+    geometry.setAttribute("aTargetNormal", new THREE.InstancedBufferAttribute(target.normals, 3));
     const { material, uniforms } = makeMorphMaterial();
     const mesh = new THREE.InstancedMesh(geometry, material, COUNT);
-    const targetEncoded = new Float32Array(COUNT * 3);
     const instance = new THREE.Object3D();
     for (let i = 0; i < COUNT; i += 1) {
       const offset = i * 3;
-      instance.position.set(source[offset], source[offset + 1], source[offset + 2]);
+      instance.position.set(source.positions[offset], source.positions[offset + 1], source.positions[offset + 2]);
       instance.scale.setScalar(1);
       instance.updateMatrix();
       mesh.setMatrixAt(i, instance.matrix);
-      targetEncoded[offset] = (target[offset] + 2.5) / 5;
-      targetEncoded[offset + 1] = (target[offset + 1] + 2.5) / 5;
-      targetEncoded[offset + 2] = (target[offset + 2] + 2.5) / 5;
     }
     mesh.instanceMatrix.setUsage(THREE.StaticDrawUsage);
-    mesh.instanceColor = new THREE.InstancedBufferAttribute(targetEncoded, 3);
-    mesh.instanceColor.setUsage(THREE.StaticDrawUsage);
     mesh.frustumCulled = false;
     mesh.renderOrder = 5;
     return { geometry, material, uniforms, mesh };
@@ -200,6 +205,10 @@ export function GarmentHumanMorph({ mobile }: { mobile: boolean }) {
       lastProgress.current = { value, time: now };
       gsap.to(morph.uniforms.uProgress, { value: THREE.MathUtils.clamp(value, 0, 1), duration: 0.18, ease: "power2.out", overwrite: true });
     };
+    const onOpacity = (event: Event) => {
+      const value = THREE.MathUtils.clamp((event as CustomEvent<number>).detail, 0, 1);
+      gsap.to(morph.uniforms.uOpacity, { value, duration: 0.18, ease: "power2.out", overwrite: true });
+    };
     const onPalette = (event: Event) => {
       const detail = (event as CustomEvent<{ a: string; b: string }>).detail;
       const a = new THREE.Color(detail.a);
@@ -208,9 +217,11 @@ export function GarmentHumanMorph({ mobile }: { mobile: boolean }) {
       gsap.to(morph.uniforms.uColorB.value, { r: b.r, g: b.g, b: b.b, duration: 0.8, ease: "power2.out" });
     };
     window.addEventListener("dfr:morph-progress", onProgress);
+    window.addEventListener("dfr:body-opacity", onOpacity);
     window.addEventListener("dfr:palette", onPalette);
     return () => {
       window.removeEventListener("dfr:morph-progress", onProgress);
+      window.removeEventListener("dfr:body-opacity", onOpacity);
       window.removeEventListener("dfr:palette", onPalette);
       morph.material.dispose();
       morph.geometry.dispose();
@@ -221,7 +232,8 @@ export function GarmentHumanMorph({ mobile }: { mobile: boolean }) {
     morph.uniforms.uTime.value = state.clock.elapsedTime;
     morph.uniforms.uScrollVelocity.value = THREE.MathUtils.damp(morph.uniforms.uScrollVelocity.value, scrollVelocity.current, 4, delta);
     if (meshRef.current) {
-      meshRef.current.scale.setScalar(mobile ? 1.05 : 1);
+      const progress = morph.uniforms.uProgress.value;
+      meshRef.current.scale.setScalar((mobile ? 1.05 : 1) * (0.94 + progress * 0.06));
       meshRef.current.rotation.y = THREE.MathUtils.damp(meshRef.current.rotation.y, Math.sin(state.clock.elapsedTime * 0.12) * 0.035, 2.2, delta);
     }
   });

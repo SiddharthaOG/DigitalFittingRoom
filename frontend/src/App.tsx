@@ -31,14 +31,14 @@ function MagneticCursor() {
       if (target?.dataset.cursorLabel) {
         if (label) label.textContent = target.dataset.cursorLabel;
         cursor.classList.add("is-labeled");
-        grow(1);
+        grow(1.65);
       } else if (action) {
         if (label) label.textContent = "Explore";
         cursor.classList.add("is-labeled");
-        grow(1);
+        grow(1.65);
       } else {
         cursor.classList.remove("is-labeled");
-        grow(0.45);
+        grow(1);
       }
     };
     window.addEventListener("pointermove", onMove);
@@ -54,9 +54,9 @@ function MagneticCursor() {
 }
 
 const SWATCHES = [
-  { id: "bone", label: "Bone", garment: "#e8dfd2", a: "#f4d8b5", b: "#fff4df", hex: "#e8dfd2" },
-  { id: "rust", label: "Rust", garment: "#8f3e36", a: "#b65d48", b: "#e4a17d", hex: "#8f3e36" },
-  { id: "black", label: "Black", garment: "#292827", a: "#a6a29a", b: "#f1e8d9", hex: "#292827" },
+  { id: "bone", label: "Bone", garment: "#e8dfd2", a: "#F4F4F0", b: "#F4F4F0", hex: "#e8dfd2" },
+  { id: "rust", label: "Rust", garment: "#8f3e36", a: "#ff8c7a", b: "#d4a373", hex: "#8f3e36" },
+  { id: "black", label: "Black", garment: "#292827", a: "#d0cbc3", b: "#F4F4F0", hex: "#292827" },
 ] as const;
 
 export default function App() {
@@ -101,13 +101,26 @@ export default function App() {
       end: "bottom bottom",
       onUpdate: (self) => window.dispatchEvent(new CustomEvent("dfr:story-progress", { detail: self.progress })),
     });
+    const emitMorph = (progress: number) => {
+      window.dispatchEvent(new CustomEvent("dfr:morph-progress", { detail: progress }));
+      window.dispatchEvent(new CustomEvent("dfr:body-opacity", { detail: progress }));
+    };
     const morphTrigger = ScrollTrigger.create({
       trigger: ".morph-viewport",
-      start: "top bottom",
-      end: "bottom top",
-      onUpdate: (self) => window.dispatchEvent(new CustomEvent("dfr:morph-progress", { detail: self.progress })),
-      onRefresh: (self) => window.dispatchEvent(new CustomEvent("dfr:morph-progress", { detail: self.progress })),
+      start: "top 88%",
+      end: "top 42%",
+      onUpdate: (self) => emitMorph(self.progress),
+      onRefresh: (self) => emitMorph(self.progress),
     });
+    const garmentTrigger = ScrollTrigger.create({
+      trigger: heroVisualRef.current,
+      start: "top 24%",
+      end: "bottom 48%",
+      onUpdate: (self) => window.dispatchEvent(new CustomEvent("dfr:garment-opacity", { detail: 1 - self.progress })),
+      onRefresh: (self) => window.dispatchEvent(new CustomEvent("dfr:garment-opacity", { detail: 1 - self.progress })),
+    });
+    const heroScale = gsap.to(heroVisualRef.current, { scale: 0.96, opacity: 0, ease: "none", scrollTrigger: { trigger: heroVisualRef.current, start: "top 24%", end: "bottom 48%", scrub: true } });
+    const bodyScale = gsap.fromTo(approachVisualRef.current, { scale: 0.96, opacity: 0 }, { scale: 1, opacity: 1, ease: "none", scrollTrigger: { trigger: ".morph-viewport", start: "top 88%", end: "top 42%", scrub: true } });
     const emitInitialProgress = () => {
       const max = document.documentElement.scrollHeight - window.innerHeight;
       window.dispatchEvent(new CustomEvent("dfr:story-progress", { detail: max > 0 ? window.scrollY / max : 0 }));
@@ -118,6 +131,11 @@ export default function App() {
       window.removeEventListener("resize", emitInitialProgress);
       storyTrigger.kill();
       morphTrigger.kill();
+      garmentTrigger.kill();
+      heroScale.scrollTrigger?.kill();
+      bodyScale.scrollTrigger?.kill();
+      heroScale.kill();
+      bodyScale.kill();
       if (tick) gsap.ticker.remove(tick);
       lenis?.destroy();
     };
@@ -246,23 +264,19 @@ export default function App() {
         <div className="hero-visual" ref={heroVisualRef} data-cursor-label="Inspect Fabric">
           <div className="visual-topline"><span>OBJECT STUDY — 001</span><span>FORM / FABRIC / FEEL</span></div>
 
+          <div className="visual-stage" aria-hidden="true" />
           <div className="visual-caption">
-            <div><span className="caption-label">THE EVERYDAY TEE</span><strong>Form follows feeling.</strong></div>
-            <div className="garment-swatches" ref={swatchGroupRef} aria-label="Choose garment colour">
-              <span className="swatch-heading">COLOUR STUDY</span>
-              {SWATCHES.map((swatch) => (
-                <button
-                  key={swatch.id}
-                  type="button"
-                  className={activeSwatch === swatch.id ? "swatch is-active" : "swatch"}
-                  style={{ backgroundColor: swatch.hex }}
-                  aria-label={swatch.label}
-                  aria-pressed={activeSwatch === swatch.id}
-                  onClick={() => chooseSwatch(swatch.id)}
-                />
-              ))}
+            <div className="caption-copy">
+              <span className="caption-label">THE EVERYDAY TEE</span>
+              <strong>Form follows feeling.</strong>
+              <div className="swatch-dock" ref={swatchGroupRef} aria-label="Choose garment colour">
+                <span className="swatch-heading">COLOUR STUDY</span>
+                {SWATCHES.map((swatch) => (
+                  <button key={swatch.id} type="button" className={activeSwatch === swatch.id ? "swatch is-active" : "swatch"} style={{ backgroundColor: swatch.hex }} aria-label={swatch.label} aria-pressed={activeSwatch === swatch.id} onClick={() => chooseSwatch(swatch.id)} />
+                ))}
+              </div>
             </div>
-            <span className="caption-index">01 — 04</span>
+            <span className="caption-index">01 ? 04</span>
           </div>
           <div className="visual-side-note">A DIGITAL FITTING STUDY<br />EST. MMXXVI</div>
         </div>
@@ -290,6 +304,7 @@ export default function App() {
         </div>
         <div className="editorial-image morph-viewport" ref={approachVisualRef} data-cursor-label="Your Digital Twin">
           <div className="image-stamp"><span>ACT II / SURFACE STUDY</span><strong>02</strong><span>50,000 POINTS</span></div>
+          <div className="twin-label"><span>YOUR DIGITAL TWIN</span><small>02 / SURFACE STUDY</small></div>
           <div className="morph-caption"><span>GARMENT → HUMAN</span><strong>One surface. A new form.</strong><span>SCROLL TO REASSEMBLE</span></div>
         </div>
       </section>
