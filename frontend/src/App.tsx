@@ -104,6 +104,7 @@ export default function App() {
   const approachVisualRef = useRef<HTMLDivElement>(null);
   const swatchGroupRef = useRef<HTMLDivElement>(null);
   const [activeSwatch, setActiveSwatch] = useState<"bone" | "rust" | "black">("bone");
+  const [activeChapter, setActiveChapter] = useState("top");
   const [reducedMotion, setReducedMotion] = useState(() => window.matchMedia("(prefers-reduced-motion: reduce)").matches);
   const [photo, setPhoto] = useState<File | null>(null);
   const [photoUrl, setPhotoUrl] = useState<string | null>(null);
@@ -260,7 +261,13 @@ export default function App() {
   };
 
   const scrollToStudio = () => {
-    document.querySelector("#studio")?.scrollIntoView({ behavior: "smooth", block: "start" });
+    setActiveChapter("studio");
+    document.querySelector("#studio")?.scrollIntoView({ behavior: reducedMotion ? "auto" : "smooth", block: "start" });
+  };
+
+  const navigateChapter = (id: "top" | "approach" | "studio") => {
+    setActiveChapter(id);
+    document.getElementById(id)?.scrollIntoView({ behavior: reducedMotion ? "auto" : "smooth", block: "start" });
   };
 
   return (
@@ -305,10 +312,18 @@ export default function App() {
             </button>
             <a className="text-link" href="#approach">DISCOVER THE EXPERIENCE <span>↓</span></a>
           </div>
+          <div className="experience-selector" data-fade aria-label="Explore the experience">
+            <span className="selector-heading">CHOOSE YOUR PERSPECTIVE</span>
+            <div className="selector-options">
+              <button type="button" className={activeChapter === "top" ? "selector-option is-active" : "selector-option"} aria-pressed={activeChapter === "top"} onClick={() => navigateChapter("top")}><b>01</b><span>OBJECT</span><i>Garment study</i></button>
+              <button type="button" className={activeChapter === "approach" ? "selector-option is-active" : "selector-option"} aria-pressed={activeChapter === "approach"} onClick={() => navigateChapter("approach")}><b>02</b><span>FORM</span><i>Digital human</i></button>
+              <button type="button" className={activeChapter === "studio" ? "selector-option is-active" : "selector-option"} aria-pressed={activeChapter === "studio"} onClick={scrollToStudio}><b>03</b><span>FIT</span><i>Your studio</i></button>
+            </div>
+          </div>
           <div className="hero-index"><span>01</span><i /> A NEW WAY TO SEE YOURSELF</div>
         </div>
 
-        <div className="hero-visual" ref={heroVisualRef} data-cursor-label="Inspect Fabric">
+        <div className="hero-visual" ref={heroVisualRef}>
           <div className="visual-topline"><span>OBJECT STUDY — 001</span><span>FORM / FABRIC / FEEL</span></div>
 
           <div className="visual-stage" aria-hidden="true" />

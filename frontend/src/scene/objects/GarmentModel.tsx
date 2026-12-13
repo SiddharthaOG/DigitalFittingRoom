@@ -26,20 +26,33 @@ export function GarmentModel({ mobile }: Props) {
     clone.scale.setScalar(scale);
     clone.position.set(-center.x * scale, -center.y * scale, -center.z * scale);
 
-    const roughnessData = new Uint8Array(128 * 128 * 4);
-    for (let y = 0; y < 128; y += 1) {
-      for (let x = 0; x < 128; x += 1) {
-        const index = (y * 128 + x) * 4;
-        const warp = Math.sin(x * 0.92) * 5.5 + Math.sin(y * 0.92) * 4.5;
-        const fibre = Math.sin((x + y) * 0.47) * 3.2 + Math.sin((x - y) * 0.23) * 2.4;
-        const value = THREE.MathUtils.clamp(232 + warp + fibre, 0, 255);
-        roughnessData[index] = value; roughnessData[index + 1] = value; roughnessData[index + 2] = value; roughnessData[index + 3] = 255;
+    const textureSize = 512;
+    const roughnessData = new Uint8Array(textureSize * textureSize * 4);
+    const bumpData = new Uint8Array(textureSize * textureSize * 4);
+    for (let y = 0; y < textureSize; y += 1) {
+      for (let x = 0; x < textureSize; x += 1) {
+        const index = (y * textureSize + x) * 4;
+        const warp = Math.sin((x / 8) * Math.PI * 2) * 5.2;
+        const weft = Math.sin((y / 8) * Math.PI * 2) * 5.2;
+        const crossings = Math.sin((x + y) * 0.19) * 1.8 + Math.sin((x - y) * 0.11) * 1.2;
+        const fibre = Math.sin(x * 0.73 + y * 0.17) * 1.4 + Math.sin(y * 0.61 - x * 0.13) * 1.3;
+        const roughness = THREE.MathUtils.clamp(238 + warp * 0.45 + weft * 0.45 + crossings, 0, 255);
+        const relief = THREE.MathUtils.clamp(128 + warp + weft + crossings + fibre, 0, 255);
+        for (let channel = 0; channel < 3; channel += 1) { roughnessData[index + channel] = roughness; bumpData[index + channel] = relief; }
+        roughnessData[index + 3] = 255; bumpData[index + 3] = 255;
       }
     }
-    const roughnessMap = new THREE.DataTexture(roughnessData, 128, 128, THREE.RGBAFormat);
-    roughnessMap.wrapS = THREE.RepeatWrapping; roughnessMap.wrapT = THREE.RepeatWrapping;
-    roughnessMap.repeat.set(3, 4); roughnessMap.needsUpdate = true;
+    const makeFabricTexture = (data: Uint8Array) => {
+      const texture = new THREE.DataTexture(data, textureSize, textureSize, THREE.RGBAFormat);
+      texture.wrapS = THREE.RepeatWrapping; texture.wrapT = THREE.RepeatWrapping; texture.repeat.set(4, 5);
+      texture.magFilter = THREE.LinearFilter; texture.minFilter = THREE.LinearMipmapLinearFilter;
+      texture.generateMipmaps = true; texture.colorSpace = THREE.NoColorSpace; texture.needsUpdate = true;
+      return texture;
+    };
+    const roughnessMap = makeFabricTexture(roughnessData);
+    const fabricBumpMap = makeFabricTexture(bumpData);
     clone.userData.fabricRoughnessMap = roughnessMap;
+    clone.userData.fabricBumpMap = fabricBumpMap;
 
     clone.traverse((object) => {
       if (!(object instanceof THREE.Mesh)) return;
@@ -56,8 +69,10 @@ export function GarmentModel({ mobile }: Props) {
         if (material instanceof THREE.MeshStandardMaterial) {
           if (material.normalMap) material.normalScale.set(0.72, 0.72);
           material.roughnessMap = roughnessMap;
-          material.roughness = 0.9;
-          material.metalness = 0.1;
+          material.bumpMap = fabricBumpMap;
+          material.bumpScale = 0.006;
+          material.roughness = 0.85;
+          material.metalness = 0;
           material.envMapIntensity = 0.8;
           material.onBeforeCompile = (shader) => {
             shader.vertexShader = shader.vertexShader.replace(
@@ -116,6 +131,7 @@ transformed += normal * fabricFold * 0.0009;`,
         object.geometry.dispose();
       });
       (garment.userData.fabricRoughnessMap as THREE.DataTexture | undefined)?.dispose();
+      (garment.userData.fabricBumpMap as THREE.DataTexture | undefined)?.dispose();
     };
   }, [garment]);
 

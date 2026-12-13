@@ -303,3 +303,16 @@ body { background: #eee9df; }
 .loader-counter span { font: 300 .28em var(--sans); letter-spacing: 0; }
 .loader-track { width: min(240px, 44vw); height: 1px; overflow: hidden; background: rgba(40,39,34,.18); }
 .loader-track i { display: block; width: 100%; height: 100%; background: #9B3A31; transform-origin: left center; }
+
+
+/* Compact interactive chapter navigation in the opening viewport. */
+.experience-selector { max-width: 34rem; margin-top: 2rem; padding-top: .95rem; border-top: 1px solid rgba(45,42,36,.18); }
+.selector-heading { display: block; margin-bottom: .75rem; color: #82796d; font: 700 .46rem var(--sans); letter-spacing: .16em; }
+.selector-options { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .5rem; }
+.selector-option { display: grid; grid-template-columns: auto 1fr; align-items: baseline; gap: .28rem .48rem; padding: .55rem .45rem .62rem; border: 1px solid transparent; border-top-color: rgba(45,42,36,.2); color: #36332d; background: transparent; text-align: left; cursor: pointer; transition: border-color .28s ease, background .28s ease, transform .28s ease; }
+.selector-option b { color: #9b3a31; font: 600 .48rem var(--sans); }
+.selector-option span { font: 700 .56rem var(--sans); letter-spacing: .12em; }
+.selector-option i { grid-column: 2; color: #81796e; font: 400 .62rem var(--serif); }
+.selector-option:hover, .selector-option.is-active { border-color: rgba(155,58,49,.35); background: rgba(255,255,255,.28); transform: translateY(-2px); }
+.selector-option:focus-visible { outline: 2px solid #9b3a31; outline-offset: 3px; }
+@media (max-width: 700px) { .experience-selector { margin-top: 1.7rem; } .selector-options { gap: .25rem; } .selector-option { gap: .28rem .32rem; padding: .48rem .3rem; } .selector-option span { font-size: .49rem; } .selector-option i { font-size: .57rem; } }
