@@ -57,26 +57,32 @@ export default function App() {
 
   useEffect(() => {
     const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    if (reduced) return;
-
-    const lenis = new Lenis({
-      lerp: 0.085,
-      smoothWheel: true,
-      syncTouch: false,
-      wheelMultiplier: 0.9,
+    const lenis = reduced ? null : new Lenis({ lerp: 0.085, smoothWheel: true, syncTouch: false, wheelMultiplier: 0.9 });
+    const tick = lenis ? (time: number) => lenis.raf(time * 1000) : null;
+    if (lenis && tick) {
+      lenis.on("scroll", ScrollTrigger.update);
+      gsap.ticker.add(tick);
+      gsap.ticker.lagSmoothing(0);
+    }
+    const storyTrigger = ScrollTrigger.create({
+      trigger: document.documentElement,
+      start: "top top",
+      end: "bottom bottom",
+      onUpdate: (self) => window.dispatchEvent(new CustomEvent("dfr:story-progress", { detail: self.progress })),
     });
-    lenis.on("scroll", ScrollTrigger.update);
-    const tick = (time: number) => lenis.raf(time * 1000);
-    gsap.ticker.add(tick);
-    gsap.ticker.lagSmoothing(0);
-
+    const emitInitialProgress = () => {
+      const max = document.documentElement.scrollHeight - window.innerHeight;
+      window.dispatchEvent(new CustomEvent("dfr:story-progress", { detail: max > 0 ? window.scrollY / max : 0 }));
+    };
+    emitInitialProgress();
+    window.addEventListener("resize", emitInitialProgress);
     return () => {
-      gsap.ticker.remove(tick);
-      lenis.destroy();
-      ScrollTrigger.getAll().forEach((trigger) => trigger.kill());
+      window.removeEventListener("resize", emitInitialProgress);
+      storyTrigger.kill();
+      if (tick) gsap.ticker.remove(tick);
+      lenis?.destroy();
     };
   }, []);
-
   useEffect(() => {
     if (!rootRef.current) return;
     const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -151,6 +157,7 @@ export default function App() {
 
   return (
     <main className="site-shell" ref={rootRef} id="top">
+      <div className="story-canvas-layer"><FittingRoomCanvas /></div>
       <MagneticCursor />
       <header className="site-nav">
         <a className="brand-lockup" href="#top" aria-label="Digital Fitting Room home">
@@ -190,7 +197,7 @@ export default function App() {
 
         <div className="hero-visual">
           <div className="visual-topline"><span>OBJECT STUDY — 001</span><span>FORM / FABRIC / FEEL</span></div>
-          <FittingRoomCanvas />
+
           <div className="visual-caption">
             <div><span className="caption-label">THE EVERYDAY TEE</span><strong>Form follows feeling.</strong></div>
             <span className="caption-index">01 — 04</span>
@@ -207,16 +214,16 @@ export default function App() {
       </div>
 
       <section className="approach-section" id="approach">
-        <div className="section-meta"><span>01 / THE APPROACH</span><span>BEYOND THE PRODUCT IMAGE</span></div>
+        <div className="section-meta"><span>02 / THE DIGITAL BODY</span><span>A NEW WAY TO SEE YOURSELF</span></div>
         <div className="approach-grid">
           <div className="approach-heading">
-            <p className="eyebrow"><span className="eyebrow-line" /> A BETTER POINT OF VIEW</p>
-            <h2><span className="reveal-mask"><span data-reveal>Not just</span></span><span className="reveal-mask"><em data-reveal>how it looks.</em></span><span className="reveal-mask"><span data-reveal>How it feels.</span></span></h2>
+            <p className="eyebrow"><span className="eyebrow-line" /> ACT II — THE DIGITAL HUMAN</p>
+            <h2><span className="reveal-mask"><span data-reveal>A form</span></span><span className="reveal-mask"><em data-reveal>of your own.</em></span></h2>
           </div>
           <div className="approach-copy" data-fade>
-            <p className="large-copy">The distance between seeing a piece online and imagining it on yourself is where confidence gets lost.</p>
-            <p>DigitalFittingRoom brings the garment and the person into the same frame. A more intuitive, visual way to make a decision that feels personal.</p>
-            <a href="#process" className="underlined-link">WHY FIT SHOULD FEEL DIFFERENT <span>↘</span></a>
+            <p className="large-copy">A digital body takes shape from thousands of points, turning an abstract size chart into a presence you can understand.</p>
+            <p>As the garment recedes, a human silhouette gathers from a cloud of light. It is the bridge between the piece you choose and the person who wears it.</p>
+            <a href="#process" className="underlined-link">THE BODY, IN A NEW LIGHT <span>↘</span></a>
           </div>
         </div>
         <div className="editorial-image">
@@ -258,12 +265,12 @@ export default function App() {
       </section>
 
       <section className="studio-section" id="studio">
-        <div className="section-meta"><span>03 / THE STUDIO</span><span>YOUR SPACE TO EXPLORE</span></div>
+        <div className="section-meta"><span>03 / THE FIT</span><span>MAKE ROOM FOR YOU</span></div>
         <div className="studio-layout">
           <div className="studio-copy">
-            <p className="eyebrow"><span className="eyebrow-line" /> STEP INTO YOUR FITTING ROOM</p>
+            <p className="eyebrow"><span className="eyebrow-line" /> ACT III — THE FIT</p>
             <h2><span className="reveal-mask"><span data-reveal>Make room</span></span><span className="reveal-mask"><em data-reveal>for you.</em></span></h2>
-            <p className="studio-description">Start with a photo and explore the experience. This preview keeps your selection on this device; image processing and live try-on are not connected yet.</p>
+            <p className="studio-description">The digital form is ready for the next step: a garment-to-body fit preview. Photo upload remains local to this device; live fitting and Clothsy processing are not connected yet.</p>
             <label className="upload-button">
               <input type="file" accept="image/*" onChange={(event) => setPhoto(event.currentTarget.files?.[0] ?? null)} />
               <span>{photo ? "CHANGE YOUR PHOTO" : "ADD YOUR PHOTO"}</span><b>↗</b>

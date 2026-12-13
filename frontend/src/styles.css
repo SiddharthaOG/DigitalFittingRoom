@@ -227,3 +227,29 @@ img { display: block; max-width: 100%; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { scroll-behavior: auto !important; animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; }
 }
+
+/* Persistent narrative WebGL layer: native document scrolling remains in control. */
+html, body, #root { min-height: 100%; }
+body { background: #eee9df; }
+.site-shell { position: relative; z-index: 1; isolation: isolate; background: transparent; }
+.story-canvas-layer { position: fixed; inset: 0; z-index: 0; width: 100vw; height: 100svh; pointer-events: none; overflow: hidden; }
+.story-canvas { position: absolute; inset: 0; pointer-events: none; }
+.story-canvas canvas { display: block; width: 100%; height: 100%; pointer-events: none; }
+.site-nav { position: absolute; }
+.hero-section { background: transparent; }
+.hero-visual { background: transparent; }
+.visual-topline, .visual-caption { background: rgba(216,209,198,.64); backdrop-filter: blur(8px); }
+.garment-canvas { display: none; }
+.approach-section { position: relative; background: rgba(238,233,223,.34); }
+.process-section { background: rgba(226,221,211,.5); }
+.studio-section { background: rgba(238,233,223,.52); }
+.closing-section { background: rgba(37,37,32,.94); }
+@media (max-width: 700px) {
+  .story-canvas-layer { opacity: .58; }
+  .hero-section { background: rgba(238,233,223,.22); }
+  .approach-section, .process-section, .studio-section { backdrop-filter: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .story-canvas-layer { opacity: .88; }
+  .marquee-track, .scan-line, .canvas-loading span { animation: none !important; }
+}
