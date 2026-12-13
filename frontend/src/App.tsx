@@ -276,7 +276,7 @@ export default function App() {
                 ))}
               </div>
             </div>
-            <span className="caption-index">01 ? 04</span>
+            <span className="caption-index">01 &mdash; 04</span>
           </div>
           <div className="visual-side-note">A DIGITAL FITTING STUDY<br />EST. MMXXVI</div>
         </div>
