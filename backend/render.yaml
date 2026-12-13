@@ -1,4 +1,4 @@
-﻿services:
+services:
   - type: web
     name: dfr-backend
     runtime: docker
@@ -11,7 +11,9 @@
         sync: false
       - key: CLOTHSY_API_KEY
         sync: false
-      - key: CLOTHSY_MOCK
+      - key: USE_MOCK_CLOTHSY
         value: "true"
+      - key: CLOTHSY_BASE_URL
+        value: https://api.clothsyai.fabricvton.com
       - key: CORS_ORIGINS
         value: '["*"]'

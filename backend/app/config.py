@@ -1,4 +1,4 @@
-﻿from pathlib import Path
+from pathlib import Path
 
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
@@ -13,7 +13,8 @@ class Settings(BaseSettings):
 
     database_url: str = ""
     clothsy_api_key: str = ""
-    clothsy_mock: bool = True
+    clothsy_base_url: str = "https://api.clothsyai.fabricvton.com"
+    use_mock_clothsy: bool = True
     cors_origins: list[str] = ["*"]
     db_pool_min_size: int = 1
     db_pool_max_size: int = 10
