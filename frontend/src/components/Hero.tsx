@@ -1,4 +1,5 @@
 import type { RefObject } from "react";
+import type { TryonFlowState } from "../hooks/useTryon";
 
 const SWATCHES = [
   { id: "bone", label: "Bone", color: "#E8DFD2" },
@@ -10,9 +11,20 @@ type HeroProps = {
   viewportRef: RefObject<HTMLDivElement | null>;
   activeColor: string;
   onColorChange: (color: string) => void;
+  tryon: TryonFlowState;
+  onPhotoSelect: (file: File) => void;
 };
 
-export function Hero({ viewportRef, activeColor, onColorChange }: HeroProps) {
+const UPLOAD_LABELS = {
+  idle: "ADD YOUR PHOTO",
+  uploading: "PREPARING YOUR PHOTO",
+  processing: "CREATING YOUR FIT",
+  done: "CHANGE YOUR PHOTO",
+  error: "TRY AGAIN",
+} as const;
+
+export function Hero({ viewportRef, activeColor, onColorChange, tryon, onPhotoSelect }: HeroProps) {
+  const busy = tryon.status === "uploading" || tryon.status === "processing";
   return (
     <section className="foundation-hero" aria-labelledby="hero-title">
       <div className="foundation-story">
@@ -77,6 +89,47 @@ export function Hero({ viewportRef, activeColor, onColorChange }: HeroProps) {
           <p className="foundation-description">
             Fifty thousand points move from garment to human, turning an abstract size chart into a presence you can understand.
           </p>
+
+          <div className="foundation-fitting">
+            <label className={`foundation-upload${busy ? " is-busy" : ""}`}>
+              <input
+                type="file"
+                accept="image/*"
+                disabled={busy}
+                onChange={(event) => {
+                  const file = event.currentTarget.files?.[0];
+                  if (file) onPhotoSelect(file);
+                  event.currentTarget.value = "";
+                }}
+              />
+              <span>{UPLOAD_LABELS[tryon.status]}</span>
+              <b aria-hidden="true">↗</b>
+            </label>
+            <span className="foundation-fitting__file">
+              {tryon.fileName || "IMAGE UP TO 10 MB / MOCK FITTING SERVICE"}
+            </span>
+
+            {tryon.status !== "idle" ? (
+              <div
+                className={`tryon-status tryon-status--${tryon.status}`}
+                role="status"
+                aria-live="polite"
+                aria-busy={busy}
+              >
+                <span>
+                  {tryon.status === "uploading" ? "PREPARING A SECURE SESSION" : null}
+                  {tryon.status === "processing" ? "YOUR DIGITAL FIT IS BEING CREATED" : null}
+                  {tryon.status === "done" ? "FIT REVEALED / PARTICLE MATERIAL UPDATED" : null}
+                  {tryon.status === "error" ? tryon.error : null}
+                </span>
+                {tryon.fitScore !== null ? <strong>ESTIMATED FIT SCORE / {tryon.fitScore}%</strong> : null}
+                {tryon.status === "done" && tryon.resultUrl ? (
+                  <a href={tryon.resultUrl} target="_blank" rel="noreferrer">VIEW GENERATED RESULT ↗</a>
+                ) : null}
+              </div>
+            ) : null}
+          </div>
+
           <div className="foundation-index" aria-hidden="true">
             <span>02</span>
             <i />

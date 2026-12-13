@@ -535,3 +535,79 @@ body { background: #eee9df; }
   .monument-loader__label { font-size: .48rem; letter-spacing: .16em; }
   .monument-loader__counter { font-size: clamp(9rem, 48vw, 15rem); }
 }
+
+/* Mock fitting flow: the completed request reveals the Rust particle material. */
+.foundation-fitting {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  max-width: 29rem;
+  margin-top: clamp(1.3rem, 3vh, 2rem);
+}
+.foundation-upload {
+  display: inline-flex;
+  align-items: center;
+  gap: 2.2rem;
+  padding: .95rem 1.1rem;
+  border: 1px solid var(--ink);
+  color: var(--paper-light);
+  background: var(--ink);
+  font: 600 .55rem var(--sans);
+  letter-spacing: .12em;
+  transition: color .25s ease, background .25s ease, opacity .25s ease;
+}
+.foundation-upload:hover { color: var(--ink); background: transparent; }
+.foundation-upload.is-busy { opacity: .62; }
+.foundation-upload input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+}
+.foundation-upload:focus-within { outline: 2px solid #9B3A31; outline-offset: 4px; }
+.foundation-upload b { color: #d4a373; font-size: .9rem; }
+.foundation-fitting__file {
+  max-width: 100%;
+  margin-top: .7rem;
+  overflow: hidden;
+  color: #81796e;
+  font: 600 .45rem var(--sans);
+  letter-spacing: .11em;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.tryon-status {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: .45rem;
+  width: 100%;
+  margin-top: .85rem;
+  padding-top: .75rem;
+  border-top: 1px solid rgba(36, 35, 31, .15);
+  color: #6c675e;
+  font: 600 .48rem/1.6 var(--sans);
+  letter-spacing: .11em;
+}
+.tryon-status strong { color: #9B3A31; font-weight: 600; }
+.tryon-status a { color: #9B3A31; text-underline-offset: .25rem; }
+.tryon-status--processing::after {
+  content: "";
+  width: 100%;
+  height: 1px;
+  background: #9B3A31;
+  transform-origin: left;
+  animation: fitting-progress 1.5s ease-in-out infinite alternate;
+}
+.tryon-status--done {
+  color: #9B3A31;
+  animation: fitting-reveal .7s cubic-bezier(.2, .8, .2, 1) both;
+}
+.tryon-status--error { color: #9B3A31; }
+.foundation-act-two .foundation-index { margin-top: clamp(1.4rem, 3vh, 2.4rem); }
+@keyframes fitting-progress { from { transform: scaleX(.12); } to { transform: scaleX(1); } }
+@keyframes fitting-reveal {
+  from { opacity: 0; transform: translateY(10px); }
+  to { opacity: 1; transform: translateY(0); }
+}
