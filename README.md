@@ -1,14 +1,14 @@
 # DigitalFittingRoom
 
-An immersive, scroll-driven virtual fitting experience for HackWithFashion 2026 — Try-On Commerce track.
+An immersive, scroll-driven virtual fitting experience for HackWithFashion 2026 - Try-On Commerce.
 
 ## Product direction
 
 The experience wraps the Clothsy virtual try-on engine in three product layers:
 
-1. **3D narrative shell** — four scroll-driven acts built with React Three Fiber and Drei.
-2. **Backend orchestration** — FastAPI handles image preparation, try-on requests, polling, retries, and fit-confidence computation.
-3. **Persistence** — Neon PostgreSQL stores sessions, try-on results, and fit profiles.
+1. **3D narrative shell** - four scroll-driven acts built with React Three Fiber and Drei.
+2. **Backend orchestration** - FastAPI handles image preparation, try-on requests, polling, retries, and fit-confidence computation.
+3. **Persistence** - Neon PostgreSQL stores sessions, try-on results, and fit profiles.
 
 The scene must never block on an API request. Narrative animation acts as the loading experience, with accessible reduced-motion and failure fallbacks.
 
@@ -16,7 +16,7 @@ The scene must never block on an API request. Narrative animation acts as the lo
 
 | Layer | Stack |
 |---|---|
-| Frontend | React, Vite, TypeScript, React Three Fiber, Drei, Tailwind CSS |
+| Frontend | React, Vite, TypeScript, React Three Fiber, Drei |
 | Backend | Python 3.12+, FastAPI, Uvicorn, httpx, Pydantic v2, asyncpg |
 | Database | Neon PostgreSQL |
 | Try-on provider | Clothsy API |
@@ -25,54 +25,43 @@ The scene must never block on an API request. Narrative animation acts as the lo
 
 ## Repository layout
 
-```text
 DigitalFittingRoom/
-├── .github/workflows/       # CI workflows
-├── docs/                    # Product, architecture, decisions
-├── frontend/                # React + R3F application
-├── backend/                 # FastAPI application
-├── scripts/                 # Developer and maintenance scripts
-├── .env.example             # Variable names only; no secrets
-├── .gitignore
-└── README.md
-```
+- .github/workflows/ - CI workflows
+- docs/ - product, architecture, decisions
+- frontend/ - React + R3F application
+- backend/ - FastAPI application
+- .env.example - variable names only; no secrets
+- .gitignore
+- README.md
 
-## Branching model
+## Branching and merge policy
 
-- `main`: production-ready, protected release branch.
-- `develop`: integration branch for completed phase work.
-- `feat/<phase>-<name>`: phase implementation branches.
-- `fix/<name>`: focused bug fixes.
+- main: production-ready release branch.
+- develop: integration branch for completed phase work.
+- feat/phase-name: phase implementation branches.
+- fix/name: focused bug fixes.
 
-Feature branches merge into `develop` through reviewed pull requests. Release candidates are tested and audited before merging `develop` into `main`.
+Feature branches merge into develop through reviewed pull requests. **Use merge commits; do not squash or rebase-merge.** Release candidates are tested and audited before merging develop into main, also using a merge commit.
+
+Each phase is delivered through multiple focused commits: implementation slices, integration/fixes, and documentation/verification. Avoid bundling unrelated work into one commit.
 
 ## Local setup
 
-### Prerequisites
+Prerequisites: Node.js LTS and npm, Python 3.12+, and Git.
 
-- Node.js LTS and npm
-- Python 3.12+
-- Git
+Frontend:
+- Change directory to frontend.
+- Run npm ci.
+- Run npm run dev.
 
-### Frontend
+Backend:
+- Change directory to backend.
+- Create a Python 3.12 virtual environment.
+- Activate the environment.
+- Run pip install -e ".[dev]".
+- Run uvicorn app.main:app --reload.
 
-```powershell
-cd frontend
-npm install
-npm run dev
-```
-
-### Backend
-
-```powershell
-cd backend
-py -3.12 -m venv .venv
-.\.venv\Scripts\Activate.ps1
-pip install -e ".[dev]"
-uvicorn app.main:app --reload
-```
-
-Copy `.env.example` to `.env` and fill in local values. Never commit credentials.
+Copy .env.example to .env and fill in local values. Never commit credentials.
 
 ## Engineering rules
 
@@ -84,6 +73,8 @@ Copy `.env.example` to `.env` and fill in local values. Never commit credentials
 - Include tests and update docs with every phase.
 - Do not store user photos longer than necessary; obtain explicit consent.
 
-## Project status
+## Current status
 
-**Phase 0 — Foundation:** repository scaffold in progress.
+**Phase 0 - Foundation:** complete. Monorepo, CI, health endpoint, and environment templates are established.
+
+**Phase 1 - 3D Shell:** implementation complete on feat/phase-1-3d-shell. The branch contains the four-act scroll scene, responsive composition, reduced-motion fallback, and guarded placeholder API events. No live image upload, Clothsy calls, backend orchestration, or fit scoring is implemented in this phase.
