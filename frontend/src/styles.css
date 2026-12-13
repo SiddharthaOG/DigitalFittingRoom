@@ -238,7 +238,9 @@ body { background: #eee9df; }
 .site-nav { position: absolute; }
 .hero-section { background: transparent; }
 .hero-visual { background: transparent; }
-.visual-topline, .visual-caption { background: rgba(216,209,198,.64); backdrop-filter: blur(8px); }
+.visual-topline, .visual-caption { position: relative; z-index: 2; background: rgba(216,209,198,.72); backdrop-filter: blur(8px); }
+.studio-preview { position: relative; overflow: hidden; }
+.studio-preview > img, .studio-placeholder { position: relative; z-index: 2; }
 .garment-canvas { display: none; }
 .approach-section { position: relative; background: rgba(238,233,223,.34); }
 .process-section { background: rgba(226,221,211,.5); }
