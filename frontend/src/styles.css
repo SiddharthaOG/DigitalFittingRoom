@@ -172,10 +172,10 @@ img { display: block; max-width: 100%; }
 .footer-brand .brand-symbol span { color: #d3a29a; }
 .footer-brand .brand-name { color: #e8dfd2; }
 .site-footer > a:last-child { display: grid; place-items: center; width: 2rem; height: 2rem; border: 1px solid rgba(232,223,210,.35); text-decoration: none; font-size: .9rem; }
-.custom-cursor { position: fixed; z-index: 100; top: 0; left: 0; display: grid; place-items: center; width: 32px; height: 32px; border: 1px solid #fff; border-radius: 50%; color: #fff; background: #fff; mix-blend-mode: difference; pointer-events: none; will-change: transform,width,height; }
-.custom-cursor.is-labeled { width: auto; min-width: 132px; height: 40px; padding: 0 .9rem; border-color: rgba(244,216,181,.75); border-radius: 999px; background: rgba(47,32,29,.94); color: #f7eee3; mix-blend-mode: normal; }
-.cursor-label { display: none; white-space: nowrap; font: 600 .48rem var(--sans); letter-spacing: .12em; text-transform: uppercase; }
-.custom-cursor.is-labeled .cursor-label { display: block; }
+.custom-cursor { position: fixed; z-index: 100; top: 0; left: 0; display: grid; place-items: center; width: 8px; height: 8px; padding: 0; border: 0; border-radius: 50%; color: #fff; background: #fff; mix-blend-mode: difference; pointer-events: none; will-change: transform,width,height; transition: border-color .25s ease, background-color .25s ease; }
+.custom-cursor.is-labeled { border: 1px solid rgba(255,255,255,.5); background: transparent; color: #fff; mix-blend-mode: difference; }
+.cursor-label { display: block; width: max-content; opacity: 0; white-space: nowrap; font: 500 10px/1 Inter, var(--sans), sans-serif; letter-spacing: .1em; text-transform: uppercase; transition: opacity .2s ease .08s; }
+.custom-cursor.is-labeled .cursor-label { opacity: 1; }
 .garment-swatches { display: flex; flex-direction: row; align-items: center; gap: .52rem; margin: 0 auto 0 1.25rem; }
 .visual-caption > .garment-swatches { flex-direction: row; align-items: center; }
 .swatch-heading { margin-right: .18rem; color: #777064; font: 700 .43rem var(--sans); letter-spacing: .13em; white-space: nowrap; }

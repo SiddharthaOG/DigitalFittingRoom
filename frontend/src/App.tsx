@@ -21,9 +21,9 @@ function MagneticCursor() {
     gsap.set(cursor, { xPercent: -50, yPercent: -50 });
     const moveX = gsap.quickTo(cursor, "x", { duration: 0.42, ease: "power3.out" });
     const moveY = gsap.quickTo(cursor, "y", { duration: 0.42, ease: "power3.out" });
-    const growX = gsap.quickTo(cursor, "scaleX", { duration: 0.35, ease: "power3.out" });
-    const growY = gsap.quickTo(cursor, "scaleY", { duration: 0.35, ease: "power3.out" });
-    const grow = (value: number) => { growX(value); growY(value); };
+    const resizeWidth = gsap.quickTo(cursor, "width", { duration: 0.38, ease: "power3.out" });
+    const resizeHeight = gsap.quickTo(cursor, "height", { duration: 0.38, ease: "power3.out" });
+    const resize = (value: number) => { resizeWidth(value); resizeHeight(value); };
     const onMove = (event: PointerEvent) => { moveX(event.clientX); moveY(event.clientY); };
     const onOver = (event: PointerEvent) => {
       const target = (event.target as HTMLElement).closest<HTMLElement>("[data-cursor-label]");
@@ -31,14 +31,14 @@ function MagneticCursor() {
       if (target?.dataset.cursorLabel) {
         if (label) label.textContent = target.dataset.cursorLabel;
         cursor.classList.add("is-labeled");
-        grow(1.65);
+        resize(64);
       } else if (action) {
-        if (label) label.textContent = "Explore";
+        if (label) label.textContent = "VIEW";
         cursor.classList.add("is-labeled");
-        grow(1.65);
+        resize(64);
       } else {
         cursor.classList.remove("is-labeled");
-        grow(1);
+        resize(8);
       }
     };
     window.addEventListener("pointermove", onMove);
