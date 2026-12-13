@@ -61,3 +61,34 @@ async def test_retry_transport_retries_429_and_503():
     async with ClothsyClient("test-key", transport=httpx.MockTransport(handler)) as client:
         assert await client.upload_image("image") == "img_after_retry"
     assert attempts == 3
+
+
+@pytest.mark.asyncio
+async def test_upload_image_429_uses_exponential_backoff(monkeypatch):
+    from httpx_retries import Retry
+
+    attempts = 0
+    delays = []
+
+    async def capture_asleep(self, response):
+        delay = self._calculate_sleep(response.headers)
+        delays.append(delay)
+        self.elapsed_sleep += delay
+
+    monkeypatch.setattr(Retry, "asleep", capture_asleep)
+    monkeypatch.setattr("httpx_retries.retry.random.uniform", lambda _low, high: high)
+
+    def handler(_request):
+        nonlocal attempts
+        attempts += 1
+        if attempts < 3:
+            return httpx.Response(429)
+        return httpx.Response(201, json={"image_id": "image-after-backoff"})
+
+    async with ClothsyClient(
+        "test-key", transport=httpx.MockTransport(handler)
+    ) as client:
+        assert await client.upload_image("image") == "image-after-backoff"
+
+    assert attempts == 3
+    assert delays == pytest.approx([0.5, 1.0])
