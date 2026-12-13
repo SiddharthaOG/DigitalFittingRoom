@@ -193,3 +193,94 @@ def test_tryon_status_returns_404_when_no_result(client, monkeypatch):
 def test_tryon_status_rejects_invalid_uuid(client):
     response = client.get("/tryon/not-a-uuid/status")
     assert response.status_code == 422
+
+
+def test_stylist_suggest_returns_score_based_guidance(client):
+    response = client.post(
+        "/stylist/suggest",
+        json={"fit_score": 45, "garment_title": "Everyday Tee"},
+    )
+    assert response.status_code == 200
+    assert "Everyday Tee" in response.json()["suggestion"]
+    assert "relatively low" in response.json()["suggestion"]
+
+
+def test_stylist_suggest_rejects_score_outside_range(client):
+    response = client.post(
+        "/stylist/suggest",
+        json={"fit_score": 145, "garment_title": "Everyday Tee"},
+    )
+    assert response.status_code == 422
+
+
+def test_wardrobe_save_persists_item(client, monkeypatch):
+    user_id = UUID("a3e8b8d5-c52a-4f24-8f5c-4b7a70f6e08d")
+    item_id = UUID("b4e8b8d5-c52a-4f24-8f5c-4b7a70f6e08d")
+
+    class WardrobeConnection:
+        async def fetchrow(self, query, *args):
+            from datetime import datetime, timezone
+
+            assert "INSERT INTO wardrobe" in query
+            assert args[0] == user_id
+            assert args[1] == "https://cdn.example/result.jpg"
+            assert float(args[2]) == 87
+            return {
+                "id": item_id,
+                "user_id": user_id,
+                "result_url": "https://cdn.example/result.jpg",
+                "fit_score": 87,
+                "created_at": datetime(2026, 12, 13, tzinfo=timezone.utc),
+            }
+
+    monkeypatch.setattr(routes, "get_pool", lambda: FakePool(WardrobeConnection()))
+    response = client.post(
+        "/wardrobe/save",
+        json={
+            "user_id": str(user_id),
+            "result_url": "https://cdn.example/result.jpg",
+            "fit_score": 87,
+        },
+    )
+
+    assert response.status_code == 201
+    assert response.json()["id"] == str(item_id)
+    assert response.json()["fit_score"] == 87
+
+
+def test_wardrobe_list_filters_by_user_and_returns_items(client, monkeypatch):
+    user_id = UUID("a3e8b8d5-c52a-4f24-8f5c-4b7a70f6e08d")
+
+    class WardrobeConnection:
+        async def fetch(self, query, *args):
+            from datetime import datetime, timezone
+
+            assert "WHERE user_id = $1" in query
+            assert "ORDER BY created_at DESC" in query
+            assert args == (user_id,)
+            return [{
+                "id": UUID("b4e8b8d5-c52a-4f24-8f5c-4b7a70f6e08d"),
+                "user_id": user_id,
+                "result_url": "https://cdn.example/result.jpg",
+                "fit_score": 87,
+                "created_at": datetime(2026, 12, 13, tzinfo=timezone.utc),
+            }]
+
+    monkeypatch.setattr(routes, "get_pool", lambda: FakePool(WardrobeConnection()))
+    response = client.get(f"/wardrobe/{user_id}")
+
+    assert response.status_code == 200
+    assert len(response.json()["items"]) == 1
+    assert response.json()["items"][0]["user_id"] == str(user_id)
+
+
+def test_wardrobe_save_rejects_invalid_score(client):
+    response = client.post(
+        "/wardrobe/save",
+        json={
+            "user_id": "a3e8b8d5-c52a-4f24-8f5c-4b7a70f6e08d",
+            "result_url": "https://cdn.example/result.jpg",
+            "fit_score": 101,
+        },
+    )
+    assert response.status_code == 422
