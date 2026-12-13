@@ -4,6 +4,7 @@ import gsap from "gsap";
 import { ScrollTrigger } from "gsap/ScrollTrigger";
 import { SplitText } from "gsap/SplitText";
 import { FittingRoomCanvas } from "./components/FittingRoomCanvas";
+import { useProgress } from "@react-three/drei";
 import "./styles.css";
 
 gsap.registerPlugin(ScrollTrigger, SplitText);
@@ -21,9 +22,10 @@ function MagneticCursor() {
     gsap.set(cursor, { xPercent: -50, yPercent: -50 });
     const moveX = gsap.quickTo(cursor, "x", { duration: 0.42, ease: "power3.out" });
     const moveY = gsap.quickTo(cursor, "y", { duration: 0.42, ease: "power3.out" });
-    const growX = gsap.quickTo(cursor, "scaleX", { duration: 0.35, ease: "power3.out" });
-    const growY = gsap.quickTo(cursor, "scaleY", { duration: 0.35, ease: "power3.out" });
-    const grow = (value: number) => { growX(value); growY(value); };
+    const resizeWidth = gsap.quickTo(cursor, "width", { duration: 0.42, ease: "power3.out" });
+    const resizeHeight = gsap.quickTo(cursor, "height", { duration: 0.42, ease: "power3.out" });
+    const resize = (value: number) => { resizeWidth(value); resizeHeight(value); };
+    const dot = cursor.querySelector<HTMLElement>(".cursor-dot");
     const onMove = (event: PointerEvent) => { moveX(event.clientX); moveY(event.clientY); };
     const onOver = (event: PointerEvent) => {
       const target = (event.target as HTMLElement).closest<HTMLElement>("[data-cursor-label]");
@@ -31,14 +33,17 @@ function MagneticCursor() {
       if (target?.dataset.cursorLabel) {
         if (label) label.textContent = target.dataset.cursorLabel;
         cursor.classList.add("is-labeled");
-        grow(1);
+        resize(64);
+        gsap.to(dot, { opacity: 0, duration: 0.18, overwrite: true });
       } else if (action) {
-        if (label) label.textContent = "Explore";
+        if (label) label.textContent = "VIEW";
         cursor.classList.add("is-labeled");
-        grow(1);
+        resize(64);
+        gsap.to(dot, { opacity: 0, duration: 0.18, overwrite: true });
       } else {
         cursor.classList.remove("is-labeled");
-        grow(0.45);
+        resize(24);
+        gsap.to(dot, { opacity: 1, duration: 0.18, overwrite: true });
       }
     };
     window.addEventListener("pointermove", onMove);
@@ -50,21 +55,56 @@ function MagneticCursor() {
     };
   }, []);
 
-  return <div className="custom-cursor" ref={cursorRef} aria-hidden="true"><span className="cursor-label">Explore</span></div>;
+  return <div className="custom-cursor" ref={cursorRef} aria-hidden="true"><span className="cursor-dot" /><span className="cursor-label">INSPECT FABRIC</span></div>;
+}
+
+
+function ExperienceLoader({ onComplete }: { onComplete: () => void }) {
+  const { progress } = useProgress();
+  const overlayRef = useRef<HTMLDivElement>(null);
+  const completeRef = useRef(onComplete);
+  completeRef.current = onComplete;
+  const [counter, setCounter] = useState(0);
+
+  useEffect(() => setCounter(Math.min(100, Math.round(progress))), [progress]);
+
+  useEffect(() => {
+    if (progress < 100 || !overlayRef.current) return;
+    const timeline = gsap.timeline({
+      delay: 2,
+      onComplete: () => completeRef.current(),
+    });
+    timeline.to(overlayRef.current, {
+      clipPath: "inset(0% 0% 100% 0%)",
+      duration: 1.15,
+      ease: "expo.inOut",
+    });
+    return () => { timeline.kill(); };
+  }, [progress]);
+
+  return <div className="experience-loader" ref={overlayRef} role="status" aria-live="polite" aria-label={`Loading experience ${counter}%`}>
+    <span className="loader-kicker">DIGITAL FITTING ROOM / STUDIO 001</span>
+    <strong className="loader-counter">00<span>?</span>{String(counter).padStart(3, "0")}</strong>
+    <span className="loader-caption">PREPARING THE EXPERIENCE</span>
+    <span className="loader-track"><i style={{ transform: `scaleX(${counter / 100})` }} /></span>
+  </div>;
 }
 
 const SWATCHES = [
-  { id: "bone", label: "Bone", garment: "#e8dfd2", a: "#f4d8b5", b: "#fff4df", hex: "#e8dfd2" },
-  { id: "rust", label: "Rust", garment: "#8f3e36", a: "#b65d48", b: "#e4a17d", hex: "#8f3e36" },
-  { id: "black", label: "Black", garment: "#292827", a: "#a6a29a", b: "#f1e8d9", hex: "#292827" },
+  { id: "bone", label: "Bone", garment: "#e8dfd2", a: "#F4F4F0", b: "#F4F4F0", hex: "#e8dfd2" },
+  { id: "rust", label: "Rust", garment: "#8f3e36", a: "#ff8c7a", b: "#d4a373", hex: "#8f3e36" },
+  { id: "black", label: "Black", garment: "#292827", a: "#d0cbc3", b: "#F4F4F0", hex: "#292827" },
 ] as const;
 
 export default function App() {
   const rootRef = useRef<HTMLElement>(null);
+  const lenisRef = useRef<Lenis | null>(null);
+  const [loaderVisible, setLoaderVisible] = useState(true);
   const heroVisualRef = useRef<HTMLDivElement>(null);
   const approachVisualRef = useRef<HTMLDivElement>(null);
   const swatchGroupRef = useRef<HTMLDivElement>(null);
   const [activeSwatch, setActiveSwatch] = useState<"bone" | "rust" | "black">("bone");
+  const [activeChapter, setActiveChapter] = useState("top");
   const [reducedMotion, setReducedMotion] = useState(() => window.matchMedia("(prefers-reduced-motion: reduce)").matches);
   const [photo, setPhoto] = useState<File | null>(null);
   const [photoUrl, setPhotoUrl] = useState<string | null>(null);
@@ -89,6 +129,7 @@ export default function App() {
   useEffect(() => {
     const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     const lenis = reduced ? null : new Lenis({ lerp: 0.085, smoothWheel: true, syncTouch: false, wheelMultiplier: 0.9 });
+    lenisRef.current = lenis;
     const tick = lenis ? (time: number) => lenis.raf(time * 1000) : null;
     if (lenis && tick) {
       lenis.on("scroll", ScrollTrigger.update);
@@ -101,13 +142,26 @@ export default function App() {
       end: "bottom bottom",
       onUpdate: (self) => window.dispatchEvent(new CustomEvent("dfr:story-progress", { detail: self.progress })),
     });
+    const emitMorph = (progress: number) => {
+      window.dispatchEvent(new CustomEvent("dfr:morph-progress", { detail: progress }));
+      window.dispatchEvent(new CustomEvent("dfr:body-opacity", { detail: progress }));
+    };
     const morphTrigger = ScrollTrigger.create({
       trigger: ".morph-viewport",
-      start: "top bottom",
-      end: "bottom top",
-      onUpdate: (self) => window.dispatchEvent(new CustomEvent("dfr:morph-progress", { detail: self.progress })),
-      onRefresh: (self) => window.dispatchEvent(new CustomEvent("dfr:morph-progress", { detail: self.progress })),
+      start: "top 88%",
+      end: "top 42%",
+      onUpdate: (self) => emitMorph(self.progress),
+      onRefresh: (self) => emitMorph(self.progress),
     });
+    const garmentTrigger = ScrollTrigger.create({
+      trigger: heroVisualRef.current,
+      start: "top 24%",
+      end: "bottom 48%",
+      onUpdate: (self) => window.dispatchEvent(new CustomEvent("dfr:garment-opacity", { detail: 1 - self.progress })),
+      onRefresh: (self) => window.dispatchEvent(new CustomEvent("dfr:garment-opacity", { detail: 1 - self.progress })),
+    });
+    const heroScale = gsap.to(heroVisualRef.current, { scale: 0.96, opacity: 0, ease: "none", scrollTrigger: { trigger: heroVisualRef.current, start: "top 24%", end: "bottom 48%", scrub: true } });
+    const bodyScale = gsap.fromTo(approachVisualRef.current, { scale: 0.96, opacity: 0 }, { scale: 1, opacity: 1, ease: "none", scrollTrigger: { trigger: ".morph-viewport", start: "top 88%", end: "top 42%", scrub: true } });
     const emitInitialProgress = () => {
       const max = document.documentElement.scrollHeight - window.innerHeight;
       window.dispatchEvent(new CustomEvent("dfr:story-progress", { detail: max > 0 ? window.scrollY / max : 0 }));
@@ -118,10 +172,21 @@ export default function App() {
       window.removeEventListener("resize", emitInitialProgress);
       storyTrigger.kill();
       morphTrigger.kill();
+      garmentTrigger.kill();
+      heroScale.scrollTrigger?.kill();
+      bodyScale.scrollTrigger?.kill();
+      heroScale.kill();
+      bodyScale.kill();
       if (tick) gsap.ticker.remove(tick);
       lenis?.destroy();
+      lenisRef.current = null;
     };
   }, [reducedMotion]);
+
+  useEffect(() => {
+    if (loaderVisible) lenisRef.current?.stop();
+    else lenisRef.current?.start();
+  }, [loaderVisible]);
   useEffect(() => {
     if (!rootRef.current) return;
     const splits: SplitText[] = [];
@@ -196,11 +261,18 @@ export default function App() {
   };
 
   const scrollToStudio = () => {
-    document.querySelector("#studio")?.scrollIntoView({ behavior: "smooth", block: "start" });
+    setActiveChapter("studio");
+    document.querySelector("#studio")?.scrollIntoView({ behavior: reducedMotion ? "auto" : "smooth", block: "start" });
+  };
+
+  const navigateChapter = (id: "top" | "approach" | "studio") => {
+    setActiveChapter(id);
+    document.getElementById(id)?.scrollIntoView({ behavior: reducedMotion ? "auto" : "smooth", block: "start" });
   };
 
   return (
     <main className="site-shell" ref={rootRef} id="top">
+      {loaderVisible && <ExperienceLoader onComplete={() => setLoaderVisible(false)} />}
       <div className="story-canvas-layer">
         {reducedMotion
           ? <img className="reduced-motion-poster" src="/editorial/tshirt-hanger.webp" alt="" />
@@ -240,29 +312,33 @@ export default function App() {
             </button>
             <a className="text-link" href="#approach">DISCOVER THE EXPERIENCE <span>↓</span></a>
           </div>
+          <div className="experience-selector" data-fade aria-label="Explore the experience">
+            <span className="selector-heading">CHOOSE YOUR PERSPECTIVE</span>
+            <div className="selector-options">
+              <button type="button" className={activeChapter === "top" ? "selector-option is-active" : "selector-option"} aria-pressed={activeChapter === "top"} onClick={() => navigateChapter("top")}><b>01</b><span>OBJECT</span><i>Garment study</i></button>
+              <button type="button" className={activeChapter === "approach" ? "selector-option is-active" : "selector-option"} aria-pressed={activeChapter === "approach"} onClick={() => navigateChapter("approach")}><b>02</b><span>FORM</span><i>Digital human</i></button>
+              <button type="button" className={activeChapter === "studio" ? "selector-option is-active" : "selector-option"} aria-pressed={activeChapter === "studio"} onClick={scrollToStudio}><b>03</b><span>FIT</span><i>Your studio</i></button>
+            </div>
+          </div>
           <div className="hero-index"><span>01</span><i /> A NEW WAY TO SEE YOURSELF</div>
         </div>
 
-        <div className="hero-visual" ref={heroVisualRef} data-cursor-label="Inspect Fabric">
+        <div className="hero-visual" ref={heroVisualRef}>
           <div className="visual-topline"><span>OBJECT STUDY — 001</span><span>FORM / FABRIC / FEEL</span></div>
 
+          <div className="visual-stage" aria-hidden="true" />
           <div className="visual-caption">
-            <div><span className="caption-label">THE EVERYDAY TEE</span><strong>Form follows feeling.</strong></div>
-            <div className="garment-swatches" ref={swatchGroupRef} aria-label="Choose garment colour">
-              <span className="swatch-heading">COLOUR STUDY</span>
-              {SWATCHES.map((swatch) => (
-                <button
-                  key={swatch.id}
-                  type="button"
-                  className={activeSwatch === swatch.id ? "swatch is-active" : "swatch"}
-                  style={{ backgroundColor: swatch.hex }}
-                  aria-label={swatch.label}
-                  aria-pressed={activeSwatch === swatch.id}
-                  onClick={() => chooseSwatch(swatch.id)}
-                />
-              ))}
+            <div className="caption-copy">
+              <span className="caption-label">THE EVERYDAY TEE</span>
+              <strong>Form follows feeling.</strong>
+              <div className="swatch-dock" ref={swatchGroupRef} aria-label="Choose garment colour">
+                <span className="swatch-heading">COLOUR STUDY</span>
+                {SWATCHES.map((swatch) => (
+                  <button key={swatch.id} type="button" className={activeSwatch === swatch.id ? "swatch is-active" : "swatch"} style={{ backgroundColor: swatch.hex }} aria-label={swatch.label} aria-pressed={activeSwatch === swatch.id} onClick={() => chooseSwatch(swatch.id)} />
+                ))}
+              </div>
             </div>
-            <span className="caption-index">01 — 04</span>
+            <span className="caption-index">01 &mdash; 04</span>
           </div>
           <div className="visual-side-note">A DIGITAL FITTING STUDY<br />EST. MMXXVI</div>
         </div>
@@ -290,6 +366,7 @@ export default function App() {
         </div>
         <div className="editorial-image morph-viewport" ref={approachVisualRef} data-cursor-label="Your Digital Twin">
           <div className="image-stamp"><span>ACT II / SURFACE STUDY</span><strong>02</strong><span>50,000 POINTS</span></div>
+          <div className="twin-label"><span>YOUR DIGITAL TWIN</span><small>02 / SURFACE STUDY</small></div>
           <div className="morph-caption"><span>GARMENT → HUMAN</span><strong>One surface. A new form.</strong><span>SCROLL TO REASSEMBLE</span></div>
         </div>
       </section>

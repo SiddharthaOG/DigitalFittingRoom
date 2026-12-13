@@ -4,15 +4,16 @@ import * as THREE from "three";
 import { useGLTF } from "@react-three/drei";
 import gsap from "gsap";
 
-type Props = { visibleUntil: number; mobile: boolean };
+type Props = { mobile: boolean };
 
-export function GarmentModel({ visibleUntil, mobile }: Props) {
+export function GarmentModel({ mobile }: Props) {
   const group = useRef<THREE.Group>(null);
   const { scene } = useGLTF("/models/tshirt-hanger.glb");
   const progressRef = useRef(0);
   const velocityRef = useRef(0);
   const flutterRef = useRef(0);
   const lastProgress = useRef({ value: 0, time: 0 });
+  const viewOpacity = useRef(1);
   const reducedMotion = useMemo(() => window.matchMedia("(prefers-reduced-motion: reduce)").matches, []);
   const baseScale = mobile ? 0.68 : 1;
 
@@ -25,22 +26,63 @@ export function GarmentModel({ visibleUntil, mobile }: Props) {
     clone.scale.setScalar(scale);
     clone.position.set(-center.x * scale, -center.y * scale, -center.z * scale);
 
+    const textureSize = 512;
+    const roughnessData = new Uint8Array(textureSize * textureSize * 4);
+    const bumpData = new Uint8Array(textureSize * textureSize * 4);
+    for (let y = 0; y < textureSize; y += 1) {
+      for (let x = 0; x < textureSize; x += 1) {
+        const index = (y * textureSize + x) * 4;
+        const warp = Math.sin((x / 8) * Math.PI * 2) * 5.2;
+        const weft = Math.sin((y / 8) * Math.PI * 2) * 5.2;
+        const crossings = Math.sin((x + y) * 0.19) * 1.8 + Math.sin((x - y) * 0.11) * 1.2;
+        const fibre = Math.sin(x * 0.73 + y * 0.17) * 1.4 + Math.sin(y * 0.61 - x * 0.13) * 1.3;
+        const roughness = THREE.MathUtils.clamp(238 + warp * 0.45 + weft * 0.45 + crossings, 0, 255);
+        const relief = THREE.MathUtils.clamp(128 + warp + weft + crossings + fibre, 0, 255);
+        for (let channel = 0; channel < 3; channel += 1) { roughnessData[index + channel] = roughness; bumpData[index + channel] = relief; }
+        roughnessData[index + 3] = 255; bumpData[index + 3] = 255;
+      }
+    }
+    const makeFabricTexture = (data: Uint8Array) => {
+      const texture = new THREE.DataTexture(data, textureSize, textureSize, THREE.RGBAFormat);
+      texture.wrapS = THREE.RepeatWrapping; texture.wrapT = THREE.RepeatWrapping; texture.repeat.set(4, 5);
+      texture.magFilter = THREE.LinearFilter; texture.minFilter = THREE.LinearMipmapLinearFilter;
+      texture.generateMipmaps = true; texture.colorSpace = THREE.NoColorSpace; texture.needsUpdate = true;
+      return texture;
+    };
+    const roughnessMap = makeFabricTexture(roughnessData);
+    const fabricBumpMap = makeFabricTexture(bumpData);
+    clone.userData.fabricRoughnessMap = roughnessMap;
+    clone.userData.fabricBumpMap = fabricBumpMap;
+
     clone.traverse((object) => {
       if (!(object instanceof THREE.Mesh)) return;
+      object.geometry = object.geometry.clone();
       object.castShadow = true;
       object.receiveShadow = true;
       const materials = Array.isArray(object.material) ? object.material : [object.material];
       const refined = materials.map((source) => {
         const material = source.clone();
-        material.transparent = true;
+        material.transparent = false;
         material.opacity = 1;
         material.side = THREE.DoubleSide;
         material.depthWrite = true;
         if (material instanceof THREE.MeshStandardMaterial) {
-          material.roughness = 0.94;
+          if (material.normalMap) material.normalScale.set(0.72, 0.72);
+          material.roughnessMap = roughnessMap;
+          material.bumpMap = fabricBumpMap;
+          material.bumpScale = 0.006;
+          material.roughness = 0.85;
           material.metalness = 0;
-          material.normalScale.set(0.82, 0.82);
-          material.envMapIntensity = 0.65;
+          material.envMapIntensity = 0.8;
+          material.onBeforeCompile = (shader) => {
+            shader.vertexShader = shader.vertexShader.replace(
+              "#include <begin_vertex>",
+              `#include <begin_vertex>
+float fabricFold = sin(position.y * 13.0 + position.x * 4.5) * sin(position.x * 8.0 - position.z * 5.0);
+transformed += normal * fabricFold * 0.0009;`,
+            );
+          };
+          material.customProgramCacheKey = () => "dfr-subtle-fabric-fold-v1";
           material.color.set("#e8dfd2");
         }
         return material;
@@ -59,6 +101,9 @@ export function GarmentModel({ visibleUntil, mobile }: Props) {
       lastProgress.current = { value, time: now };
       progressRef.current = value;
     };
+    const onViewOpacity = (event: Event) => {
+      viewOpacity.current = THREE.MathUtils.clamp((event as CustomEvent<number>).detail, 0, 1);
+    };
     const onPalette = (event: Event) => {
       const detail = (event as CustomEvent<{ garment: string }>).detail;
       garment.traverse((object) => {
@@ -73,22 +118,27 @@ export function GarmentModel({ visibleUntil, mobile }: Props) {
       });
     };
     window.addEventListener("dfr:story-progress", onProgress);
+    window.addEventListener("dfr:garment-opacity", onViewOpacity);
     window.addEventListener("dfr:palette", onPalette);
     return () => {
       window.removeEventListener("dfr:story-progress", onProgress);
+      window.removeEventListener("dfr:garment-opacity", onViewOpacity);
       window.removeEventListener("dfr:palette", onPalette);
       garment.traverse((object) => {
         if (!(object instanceof THREE.Mesh)) return;
         const materials = Array.isArray(object.material) ? object.material : [object.material];
         materials.forEach((material) => material.dispose());
+        object.geometry.dispose();
       });
+      (garment.userData.fabricRoughnessMap as THREE.DataTexture | undefined)?.dispose();
+      (garment.userData.fabricBumpMap as THREE.DataTexture | undefined)?.dispose();
     };
   }, [garment]);
 
   useFrame((state, delta) => {
     if (!group.current) return;
     const progress = progressRef.current;
-    const fade = 1 - THREE.MathUtils.smoothstep(progress, 0.22, visibleUntil);
+    const fade = viewOpacity.current;
     group.current.visible = fade > 0.005;
     flutterRef.current = reducedMotion ? 0 : THREE.MathUtils.damp(flutterRef.current, velocityRef.current, 5, delta);
     const flutter = flutterRef.current;
@@ -100,7 +150,7 @@ export function GarmentModel({ visibleUntil, mobile }: Props) {
     group.current.traverse((object) => {
       if (!(object instanceof THREE.Mesh)) return;
       const materials = Array.isArray(object.material) ? object.material : [object.material];
-      materials.forEach((material) => { material.opacity = fade; });
+      materials.forEach((material) => { material.opacity = 1; });
     });
   });
 
