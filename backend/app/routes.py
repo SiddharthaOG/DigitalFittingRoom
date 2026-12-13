@@ -9,11 +9,18 @@ from app.clothsy import ClothsyClient
 from app.config import settings
 from app.db import get_pool
 from app.models import (
+    HealthResponse,
     SessionCreateRequest,
     SessionCreateResponse,
+    StylistSuggestRequest,
+    StylistSuggestResponse,
     TryOnCreateRequest,
     TryOnCreateResponse,
     TryOnStatusResponse,
+    WardrobeItem,
+    WardrobeListResponse,
+    WardrobeSaveRequest,
+    WardrobeSaveResponse,
 )
 
 logger = logging.getLogger("dfr.routes")
@@ -72,7 +79,7 @@ async def create_tryon(payload: TryOnCreateRequest) -> TryOnCreateResponse:
             )
         else:
             async with ClothsyClient(settings.clothsy_api_key, settings.clothsy_base_url) as client:
-                # garment_id is the Clothsy image id uploaded by the catalogue flow.
+                # garment_id must be a Clothsy image ID from the catalogue upload flow.
                 provider_tryon_id = await client.create_tryon(
                     session["person_image_id"], payload.garment_id, payload.garment_id
                 )
@@ -120,11 +127,11 @@ async def get_tryon_status(session_id: str) -> TryOnStatusResponse:
                 row = (
                     await connection.fetchrow(
                         """
-                    UPDATE tryon_results
-                    SET status = 'done', result_url = 'https://mock.com/img.jpg', fit_score = 87.5
-                    WHERE id = $1 AND created_at <= NOW() - INTERVAL '5 seconds'
-                    RETURNING status, result_url, fit_score
-                    """,
+                        UPDATE tryon_results
+                        SET status = 'done', result_url = 'https://mock.com/img.jpg', fit_score = 87.5
+                        WHERE id = $1 AND created_at <= NOW() - INTERVAL '5 seconds'
+                        RETURNING status, result_url, fit_score
+                        """,
                         row["id"],
                     )
                     or row
@@ -133,7 +140,6 @@ async def get_tryon_status(session_id: str) -> TryOnStatusResponse:
             async with ClothsyClient(settings.clothsy_api_key, settings.clothsy_base_url) as client:
                 provider_status = await client.get_tryon_status(row["clothsy_tryon_id"])
             if provider_status["status"] == "done":
-                result_url = provider_status.get("result_url")
                 row = await connection.fetchrow(
                     """
                     UPDATE tryon_results
@@ -142,7 +148,7 @@ async def get_tryon_status(session_id: str) -> TryOnStatusResponse:
                     RETURNING status, result_url, fit_score
                     """,
                     row["id"],
-                    result_url,
+                    provider_status.get("result_url"),
                 )
             else:
                 row = {
@@ -154,3 +160,75 @@ async def get_tryon_status(session_id: str) -> TryOnStatusResponse:
     return TryOnStatusResponse(
         status=row["status"], result_url=row["result_url"], fit_score=row["fit_score"]
     )
+
+
+@router.post(
+    "/stylist/suggest",
+    response_model=StylistSuggestResponse,
+)
+async def stylist_suggest(payload: StylistSuggestRequest) -> StylistSuggestResponse:
+    """Return deterministic demo guidance; this is not an AI stylist or fit diagnosis."""
+    if payload.fit_score < 50:
+        suggestion = (
+            f"The current estimate for {payload.garment_title} is relatively low. "
+            "Consider trying a different size or cut, and compare the garment against "
+            "your own measurements before purchasing."
+        )
+    elif payload.fit_score < 75:
+        suggestion = (
+            f"{payload.garment_title} may be worth comparing in an alternate size. "
+            "Check the shoulder, chest and length measurements against the brand's size chart."
+        )
+    else:
+        suggestion = (
+            f"{payload.garment_title} has a relatively high demo score. "
+            "Review the garment measurements and product details before making a decision."
+        )
+    return StylistSuggestResponse(suggestion=suggestion)
+
+
+@router.post(
+    "/wardrobe/save",
+    response_model=WardrobeSaveResponse,
+    status_code=status.HTTP_201_CREATED,
+)
+async def save_wardrobe_item(payload: WardrobeSaveRequest) -> WardrobeSaveResponse:
+    pool = get_pool()
+    async with pool.acquire() as connection:
+        row = await connection.fetchrow(
+            """
+            INSERT INTO wardrobe (user_id, result_url, fit_score)
+            VALUES ($1, $2, $3)
+            RETURNING id, user_id, result_url, fit_score, created_at
+            """,
+            payload.user_id,
+            str(payload.result_url),
+            payload.fit_score,
+        )
+    return WardrobeSaveResponse(**dict(row))
+
+
+@router.get(
+    "/wardrobe/{user_id}",
+    response_model=WardrobeListResponse,
+)
+async def get_wardrobe(user_id: UUID) -> WardrobeListResponse:
+    pool = get_pool()
+    async with pool.acquire() as connection:
+        rows = await connection.fetch(
+            """
+            SELECT id, user_id, result_url, fit_score, created_at
+            FROM wardrobe
+            WHERE user_id = $1
+            ORDER BY created_at DESC, id DESC
+            """,
+            user_id,
+        )
+    return WardrobeListResponse(
+        items=[WardrobeItem(**dict(row)) for row in rows]
+    )
+
+
+@router.get("/health", response_model=HealthResponse)
+async def health() -> HealthResponse:
+    return HealthResponse()
