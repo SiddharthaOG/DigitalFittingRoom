@@ -53,7 +53,7 @@ export function FittingRoomCanvas({ heroVisualRef, studioPreviewRef }: Props) {
   }, []);
   return <div className="story-canvas" aria-hidden="true">
     <Canvas dpr={mobile ? [1, 1.15] : [1, 1.5]} gl={{ antialias: true, alpha: true, powerPreference: "high-performance" }}>
-      <View track={heroVisualRef} index={1} frames={Infinity}>
+      <View track={heroVisualRef as RefObject<HTMLElement>} index={1} frames={Infinity}>
         <PerspectiveCamera makeDefault position={[0, 0.04, 6.15]} fov={36} />
         <Suspense fallback={null}>
           <StoryCamera body={false} />
@@ -61,7 +61,7 @@ export function FittingRoomCanvas({ heroVisualRef, studioPreviewRef }: Props) {
           <GarmentModel visibleUntil={0.43} mobile={mobile} />
         </Suspense>
       </View>
-      <View track={studioPreviewRef} index={2} frames={Infinity}>
+      <View track={studioPreviewRef as RefObject<HTMLElement>} index={2} frames={Infinity}>
         <PerspectiveCamera makeDefault position={[0, 0.02, 5.65]} fov={36} />
         <Suspense fallback={null}>
           <StoryCamera body />
