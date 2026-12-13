@@ -1,12 +1,13 @@
 ﻿import logging
 from contextlib import asynccontextmanager
-from datetime import UTC, datetime
 
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.config import settings
 from app.db import close_pool, get_pool, init_pool
+from app.models import HealthResponse
+from app.routes import router
 
 logging.basicConfig(
     level=logging.INFO,
@@ -22,7 +23,7 @@ async def lifespan(_: FastAPI):
             pool = await init_pool()
             async with pool.acquire() as connection:
                 await connection.execute("SELECT 1")
-            logger.info("Database pool initialized and SELECT 1 succeeded")
+            logger.info("Database pool initialized")
         except Exception:
             logger.exception("Database pool initialization failed")
             await close_pool()
@@ -36,24 +37,25 @@ async def lifespan(_: FastAPI):
 
 app = FastAPI(
     title="DigitalFittingRoom API",
-    version="0.1.0",
-    description="Orchestration API for the DigitalFittingRoom experience.",
+    version="0.2.0",
+    description="FastAPI orchestration layer with a mocked Clothsy provider.",
     lifespan=lifespan,
 )
 
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
+    allow_origins=settings.cors_origins,
     allow_credentials=False,
-    allow_methods=["*"],
-    allow_headers=["*"],
+    allow_methods=["GET", "POST", "OPTIONS"],
+    allow_headers=["Content-Type", "Authorization"],
 )
+app.include_router(router)
 
 
-@app.get("/health", tags=["operations"])
-async def health() -> dict[str, str]:
-    """Liveness endpoint; deliberately does not depend on PostgreSQL."""
-    return {"status": "ok", "timestamp": datetime.now(UTC).isoformat()}
+@app.get("/health", response_model=HealthResponse, tags=["operations"])
+async def health() -> HealthResponse:
+    """Liveness endpoint; deliberately does not query PostgreSQL."""
+    return HealthResponse()
 
 
 @app.get("/ready", tags=["operations"])
