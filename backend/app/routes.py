@@ -9,7 +9,6 @@ from app.clothsy import ClothsyClient
 from app.config import settings
 from app.db import get_pool
 from app.models import (
-    HealthResponse,
     SessionCreateRequest,
     SessionCreateResponse,
     StylistSuggestRequest,
@@ -162,27 +161,23 @@ async def get_tryon_status(session_id: str) -> TryOnStatusResponse:
     )
 
 
-@router.post(
-    "/stylist/suggest",
-    response_model=StylistSuggestResponse,
-)
+@router.post("/stylist/suggest", response_model=StylistSuggestResponse)
 async def stylist_suggest(payload: StylistSuggestRequest) -> StylistSuggestResponse:
-    """Return deterministic demo guidance; this is not an AI stylist or fit diagnosis."""
+    """Return deterministic demo guidance, not an AI stylist or fit diagnosis."""
     if payload.fit_score < 50:
         suggestion = (
             f"The current estimate for {payload.garment_title} is relatively low. "
-            "Consider trying a different size or cut, and compare the garment against "
-            "your own measurements before purchasing."
+            "Consider another size or cut, and compare garment measurements with your own."
         )
     elif payload.fit_score < 75:
         suggestion = (
             f"{payload.garment_title} may be worth comparing in an alternate size. "
-            "Check the shoulder, chest and length measurements against the brand's size chart."
+            "Check shoulder, chest and length measurements against the brand size chart."
         )
     else:
         suggestion = (
             f"{payload.garment_title} has a relatively high demo score. "
-            "Review the garment measurements and product details before making a decision."
+            "Review garment measurements and product details before deciding."
         )
     return StylistSuggestResponse(suggestion=suggestion)
 
@@ -208,10 +203,7 @@ async def save_wardrobe_item(payload: WardrobeSaveRequest) -> WardrobeSaveRespon
     return WardrobeSaveResponse(**dict(row))
 
 
-@router.get(
-    "/wardrobe/{user_id}",
-    response_model=WardrobeListResponse,
-)
+@router.get("/wardrobe/{user_id}", response_model=WardrobeListResponse)
 async def get_wardrobe(user_id: UUID) -> WardrobeListResponse:
     pool = get_pool()
     async with pool.acquire() as connection:
@@ -224,11 +216,4 @@ async def get_wardrobe(user_id: UUID) -> WardrobeListResponse:
             """,
             user_id,
         )
-    return WardrobeListResponse(
-        items=[WardrobeItem(**dict(row)) for row in rows]
-    )
-
-
-@router.get("/health", response_model=HealthResponse)
-async def health() -> HealthResponse:
-    return HealthResponse()
+    return WardrobeListResponse(items=[WardrobeItem(**dict(row)) for row in rows])
