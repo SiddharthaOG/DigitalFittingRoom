@@ -2,10 +2,11 @@ import { useEffect, useRef, useState } from "react";
 import Lenis from "lenis";
 import gsap from "gsap";
 import { ScrollTrigger } from "gsap/ScrollTrigger";
+import { SplitText } from "gsap/SplitText";
 import { FittingRoomCanvas } from "./components/FittingRoomCanvas";
 import "./styles.css";
 
-gsap.registerPlugin(ScrollTrigger);
+gsap.registerPlugin(ScrollTrigger, SplitText);
 
 function MagneticCursor() {
   const cursorRef = useRef<HTMLDivElement>(null);
@@ -16,36 +17,64 @@ function MagneticCursor() {
     if (!finePointer || reduced || !cursorRef.current) return;
 
     const cursor = cursorRef.current;
-    const moveX = gsap.quickTo(cursor, "x", { duration: 0.42, ease: "power3" });
-    const moveY = gsap.quickTo(cursor, "y", { duration: 0.42, ease: "power3" });
-    const grow = gsap.quickTo(cursor, "scale", { duration: 0.35, ease: "power3" });
-    const onMove = (event: PointerEvent) => {
-      moveX(event.clientX);
-      moveY(event.clientY);
+    const label = cursor.querySelector<HTMLElement>(".cursor-label");
+    gsap.set(cursor, { xPercent: -50, yPercent: -50 });
+    const moveX = gsap.quickTo(cursor, "x", { duration: 0.42, ease: "power3.out" });
+    const moveY = gsap.quickTo(cursor, "y", { duration: 0.42, ease: "power3.out" });
+    const growX = gsap.quickTo(cursor, "scaleX", { duration: 0.35, ease: "power3.out" });
+    const growY = gsap.quickTo(cursor, "scaleY", { duration: 0.35, ease: "power3.out" });
+    const grow = (value: number) => { growX(value); growY(value); };
+    const onMove = (event: PointerEvent) => { moveX(event.clientX); moveY(event.clientY); };
+    const onOver = (event: PointerEvent) => {
+      const target = (event.target as HTMLElement).closest<HTMLElement>("[data-cursor-label]");
+      const action = (event.target as HTMLElement).closest("a, button, label");
+      if (target?.dataset.cursorLabel) {
+        if (label) label.textContent = target.dataset.cursorLabel;
+        cursor.classList.add("is-labeled");
+        grow(1);
+      } else if (action) {
+        if (label) label.textContent = "Explore";
+        cursor.classList.add("is-labeled");
+        grow(1);
+      } else {
+        cursor.classList.remove("is-labeled");
+        grow(0.45);
+      }
     };
-    const onEnter = (event: Event) => {
-      if ((event.target as HTMLElement).closest("a, button, label")) grow(2.1);
-    };
-    const onLeave = () => grow(1);
     window.addEventListener("pointermove", onMove);
-    document.addEventListener("pointerover", onEnter);
-    document.addEventListener("pointerout", onLeave);
+    document.addEventListener("pointerover", onOver);
     return () => {
       window.removeEventListener("pointermove", onMove);
-      document.removeEventListener("pointerover", onEnter);
-      document.removeEventListener("pointerout", onLeave);
+      document.removeEventListener("pointerover", onOver);
+      gsap.killTweensOf(cursor);
     };
   }, []);
 
-  return <div className="custom-cursor" ref={cursorRef} aria-hidden="true" />;
+  return <div className="custom-cursor" ref={cursorRef} aria-hidden="true"><span className="cursor-label">Explore</span></div>;
 }
+
+const SWATCHES = [
+  { id: "bone", label: "Bone", garment: "#e8dfd2", a: "#f4d8b5", b: "#fff4df", hex: "#e8dfd2" },
+  { id: "rust", label: "Rust", garment: "#8f3e36", a: "#b65d48", b: "#e4a17d", hex: "#8f3e36" },
+  { id: "black", label: "Black", garment: "#292827", a: "#a6a29a", b: "#f1e8d9", hex: "#292827" },
+] as const;
 
 export default function App() {
   const rootRef = useRef<HTMLElement>(null);
   const heroVisualRef = useRef<HTMLDivElement>(null);
-  const studioPreviewRef = useRef<HTMLDivElement>(null);
+  const approachVisualRef = useRef<HTMLDivElement>(null);
+  const swatchGroupRef = useRef<HTMLDivElement>(null);
+  const [activeSwatch, setActiveSwatch] = useState<"bone" | "rust" | "black">("bone");
+  const [reducedMotion, setReducedMotion] = useState(() => window.matchMedia("(prefers-reduced-motion: reduce)").matches);
   const [photo, setPhoto] = useState<File | null>(null);
   const [photoUrl, setPhotoUrl] = useState<string | null>(null);
+
+  useEffect(() => {
+    const preference = window.matchMedia("(prefers-reduced-motion: reduce)");
+    const update = () => setReducedMotion(preference.matches);
+    preference.addEventListener("change", update);
+    return () => preference.removeEventListener("change", update);
+  }, []);
 
   useEffect(() => {
     if (!photo) {
@@ -72,6 +101,13 @@ export default function App() {
       end: "bottom bottom",
       onUpdate: (self) => window.dispatchEvent(new CustomEvent("dfr:story-progress", { detail: self.progress })),
     });
+    const morphTrigger = ScrollTrigger.create({
+      trigger: ".morph-viewport",
+      start: "top bottom",
+      end: "bottom top",
+      onUpdate: (self) => window.dispatchEvent(new CustomEvent("dfr:morph-progress", { detail: self.progress })),
+      onRefresh: (self) => window.dispatchEvent(new CustomEvent("dfr:morph-progress", { detail: self.progress })),
+    });
     const emitInitialProgress = () => {
       const max = document.documentElement.scrollHeight - window.innerHeight;
       window.dispatchEvent(new CustomEvent("dfr:story-progress", { detail: max > 0 ? window.scrollY / max : 0 }));
@@ -81,58 +117,55 @@ export default function App() {
     return () => {
       window.removeEventListener("resize", emitInitialProgress);
       storyTrigger.kill();
+      morphTrigger.kill();
       if (tick) gsap.ticker.remove(tick);
       lenis?.destroy();
     };
-  }, []);
+  }, [reducedMotion]);
   useEffect(() => {
     if (!rootRef.current) return;
-    const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const splits: SplitText[] = [];
     const context = gsap.context(() => {
-      if (reduced) {
-        gsap.set("[data-reveal]", { clearProps: "all" });
-        return;
-      }
-
+      if (reducedMotion) return;
       gsap.utils.toArray<HTMLElement>("[data-reveal]").forEach((element) => {
-        gsap.fromTo(
-          element,
-          { yPercent: 112, opacity: 0.35 },
-          {
-            yPercent: 0,
-            opacity: 1,
-            duration: 1.15,
-            ease: "expo.out",
-            scrollTrigger: {
-              trigger: element,
-              start: "top 88%",
-              once: true,
-            },
-          },
-        );
+        const split = new SplitText(element, { type: "lines", linesClass: "split-line", mask: "lines" });
+        splits.push(split);
+        gsap.fromTo(split.lines, { yPercent: 112, opacity: 0.2 }, {
+          yPercent: 0,
+          opacity: 1,
+          duration: 1.2,
+          ease: "expo.out",
+          stagger: 0.11,
+          scrollTrigger: { trigger: element, start: "top 88%", once: true },
+        });
       });
-
       gsap.utils.toArray<HTMLElement>("[data-fade]").forEach((element) => {
-        gsap.fromTo(
-          element,
-          { y: 32, opacity: 0 },
-          {
-            y: 0,
-            opacity: 1,
-            duration: 1,
-            ease: "power4.out",
-            scrollTrigger: { trigger: element, start: "top 90%", once: true },
-          },
-        );
+        gsap.fromTo(element, { y: 30, opacity: 0 }, {
+          y: 0, opacity: 1, duration: 1, ease: "power4.out",
+          scrollTrigger: { trigger: element, start: "top 90%", once: true },
+        });
       });
     }, rootRef);
-
     document.fonts.ready.then(() => ScrollTrigger.refresh());
-    return () => context.revert();
-  }, []);
+    return () => { context.revert(); splits.forEach((split) => split.revert()); };
+  }, [reducedMotion]);
 
   useEffect(() => {
-    if (!window.matchMedia("(pointer: fine)").matches || window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    const group = swatchGroupRef.current;
+    if (!group || reducedMotion) return;
+    const observer = new IntersectionObserver((entries) => {
+      if (!entries.some((entry) => entry.isIntersecting)) return;
+      gsap.fromTo(group.querySelectorAll("button"), { y: 12, opacity: 0 }, {
+        y: 0, opacity: 1, duration: 0.65, stagger: 0.09, ease: "power3.out",
+      });
+      observer.disconnect();
+    }, { threshold: 0.25 });
+    observer.observe(group);
+    return () => observer.disconnect();
+  }, [reducedMotion]);
+
+  useEffect(() => {
+    if (!window.matchMedia("(pointer: fine)").matches || reducedMotion) return;
     const targets = Array.from(document.querySelectorAll<HTMLElement>("[data-magnetic]"));
     const cleanup = targets.map((element) => {
       const moveX = gsap.quickTo(element, "x", { duration: 0.48, ease: "power3.out" });
@@ -151,7 +184,16 @@ export default function App() {
       };
     });
     return () => cleanup.forEach((dispose) => dispose());
-  }, []);
+  }, [reducedMotion]);
+
+  const chooseSwatch = (id: "bone" | "rust" | "black") => {
+    const swatch = SWATCHES.find((item) => item.id === id);
+    if (!swatch) return;
+    setActiveSwatch(id);
+    window.dispatchEvent(new CustomEvent("dfr:palette", {
+      detail: { garment: swatch.garment, a: swatch.a, b: swatch.b },
+    }));
+  };
 
   const scrollToStudio = () => {
     document.querySelector("#studio")?.scrollIntoView({ behavior: "smooth", block: "start" });
@@ -159,7 +201,11 @@ export default function App() {
 
   return (
     <main className="site-shell" ref={rootRef} id="top">
-      <div className="story-canvas-layer"><FittingRoomCanvas heroVisualRef={heroVisualRef} studioPreviewRef={studioPreviewRef} /></div>
+      <div className="story-canvas-layer">
+        {reducedMotion
+          ? <img className="reduced-motion-poster" src="/editorial/tshirt-hanger.webp" alt="" />
+          : <FittingRoomCanvas heroVisualRef={heroVisualRef} approachVisualRef={approachVisualRef} />}
+      </div>
       <MagneticCursor />
       <header className="site-nav">
         <a className="brand-lockup" href="#top" aria-label="Digital Fitting Room home">
@@ -197,11 +243,25 @@ export default function App() {
           <div className="hero-index"><span>01</span><i /> A NEW WAY TO SEE YOURSELF</div>
         </div>
 
-        <div className="hero-visual" ref={heroVisualRef}>
+        <div className="hero-visual" ref={heroVisualRef} data-cursor-label="Inspect Fabric">
           <div className="visual-topline"><span>OBJECT STUDY — 001</span><span>FORM / FABRIC / FEEL</span></div>
 
           <div className="visual-caption">
             <div><span className="caption-label">THE EVERYDAY TEE</span><strong>Form follows feeling.</strong></div>
+            <div className="garment-swatches" ref={swatchGroupRef} aria-label="Choose garment colour">
+              <span className="swatch-heading">COLOUR STUDY</span>
+              {SWATCHES.map((swatch) => (
+                <button
+                  key={swatch.id}
+                  type="button"
+                  className={activeSwatch === swatch.id ? "swatch is-active" : "swatch"}
+                  style={{ backgroundColor: swatch.hex }}
+                  aria-label={swatch.label}
+                  aria-pressed={activeSwatch === swatch.id}
+                  onClick={() => chooseSwatch(swatch.id)}
+                />
+              ))}
+            </div>
             <span className="caption-index">01 — 04</span>
           </div>
           <div className="visual-side-note">A DIGITAL FITTING STUDY<br />EST. MMXXVI</div>
@@ -228,10 +288,9 @@ export default function App() {
             <a href="#process" className="underlined-link">THE BODY, IN A NEW LIGHT <span>↘</span></a>
           </div>
         </div>
-        <div className="editorial-image">
-          <img src="/editorial/tshirt-hanger.webp" alt="Three-dimensional studio study of a softly draped white cotton T-shirt on a wooden hanger" loading="lazy" />
-          <div className="image-stamp"><span>FABRIC STUDY</span><strong>01</strong><span>100% FORM</span></div>
-          <p className="image-note">A garment is never just a flat image.</p>
+        <div className="editorial-image morph-viewport" ref={approachVisualRef} data-cursor-label="Your Digital Twin">
+          <div className="image-stamp"><span>ACT II / SURFACE STUDY</span><strong>02</strong><span>50,000 POINTS</span></div>
+          <div className="morph-caption"><span>GARMENT → HUMAN</span><strong>One surface. A new form.</strong><span>SCROLL TO REASSEMBLE</span></div>
         </div>
       </section>
 
@@ -281,7 +340,7 @@ export default function App() {
           </div>
           <div className="studio-frame">
             <div className="studio-frame-head"><span>YOUR FITTING SPACE</span><span>PREVIEW / 001</span></div>
-            <div className="studio-preview" ref={studioPreviewRef}>
+            <div className="studio-preview">
               {photoUrl ? <img src={photoUrl} alt="Your selected fitting preview" /> : <div className="studio-placeholder"><div className="placeholder-mark">DFR</div><span>YOUR PHOTO<br />WILL APPEAR HERE</span><i>+</i></div>}
             </div>
             <div className="studio-frame-foot"><span>{photo ? photo.name : "NO IMAGE SELECTED"}</span><span>{photo ? "READY TO PREVIEW" : "WAITING FOR YOU"}</span></div>

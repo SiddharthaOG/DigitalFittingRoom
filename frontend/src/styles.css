@@ -99,7 +99,7 @@ img { display: block; max-width: 100%; }
 .approach-copy p { color: #6c675e; font-size: .87rem; line-height: 1.9; }
 .approach-copy .large-copy { margin: 0 0 1.3rem; color: var(--ink); font: 500 1.55rem/1.25 var(--serif); }
 .underlined-link { display: inline-flex; align-items: center; gap: 1.4rem; margin-top: 1.6rem; padding-bottom: .55rem; border-bottom: 1px solid var(--accent); color: var(--accent); font: 700 .53rem var(--sans); letter-spacing: .12em; text-decoration: none; }
-.editorial-image { position: relative; height: clamp(360px, 53vw, 680px); overflow: hidden; background: #d5cec2; }
+.editorial-image { position: relative; height: clamp(360px, 53vw, 680px); overflow: hidden; background: transparent; }
 .editorial-image img { width: 100%; height: 100%; object-fit: contain; mix-blend-mode: multiply; }
 .image-stamp { position: absolute; top: 1.6rem; left: 1.6rem; display: flex; flex-direction: column; gap: .35rem; color: #70695f; font: 600 .48rem var(--sans); letter-spacing: .15em; }
 .image-stamp strong { color: var(--accent); font: 500 2.4rem var(--serif); }
@@ -171,7 +171,25 @@ img { display: block; max-width: 100%; }
 .footer-brand .brand-symbol span { color: #d3a29a; }
 .footer-brand .brand-name { color: #e8dfd2; }
 .site-footer > a:last-child { display: grid; place-items: center; width: 2rem; height: 2rem; border: 1px solid rgba(232,223,210,.35); text-decoration: none; font-size: .9rem; }
-.custom-cursor { position: fixed; z-index: 100; top: 0; left: 0; width: 10px; height: 10px; border: 1px solid var(--accent); border-radius: 50%; background: rgba(141,61,53,.08); pointer-events: none; transform: translate(-50%,-50%); }
+.custom-cursor { position: fixed; z-index: 100; top: 0; left: 0; display: grid; place-items: center; width: 10px; height: 10px; border: 1px solid var(--accent); border-radius: 50%; color: #f7eee3; background: rgba(141,61,53,.12); pointer-events: none; will-change: transform,width,height; }
+.custom-cursor.is-labeled { width: auto; min-width: 116px; height: 34px; padding: 0 .85rem; border-color: rgba(244,216,181,.75); border-radius: 999px; background: rgba(47,32,29,.92); }
+.cursor-label { display: none; white-space: nowrap; font: 600 .48rem var(--sans); letter-spacing: .12em; text-transform: uppercase; }
+.custom-cursor.is-labeled .cursor-label { display: block; }
+.garment-swatches { display: flex; flex-direction: row; align-items: center; gap: .52rem; margin: 0 auto 0 1.25rem; }
+.visual-caption > .garment-swatches { flex-direction: row; align-items: center; }
+.swatch-heading { margin-right: .18rem; color: #777064; font: 700 .43rem var(--sans); letter-spacing: .13em; white-space: nowrap; }
+.swatch { width: 17px; height: 17px; padding: 0; border: 1px solid rgba(36,35,31,.3); border-radius: 50%; background: var(--swatch); cursor: pointer; box-shadow: 0 0 0 0 rgba(141,61,53,0); transition: box-shadow .3s, transform .3s; }
+.swatch:hover { transform: scale(1.12); }
+.swatch.is-active { box-shadow: 0 0 0 2px #d8d1c6, 0 0 0 3px var(--accent); }
+.swatch:focus-visible { outline: 2px solid var(--accent); outline-offset: 4px; }
+.morph-viewport { isolation: isolate; background: linear-gradient(145deg, rgba(77,31,30,.55), rgba(36,19,21,.62)); }
+.morph-viewport > img { position: absolute; inset: 0; z-index: 1; width: 100%; height: 100%; object-fit: contain; display: none; opacity: 0; mix-blend-mode: screen; pointer-events: none; }
+.morph-viewport .image-stamp, .morph-caption { z-index: 3; }
+.morph-viewport .image-note { display: none; }
+.morph-caption { position: absolute; right: clamp(1rem,3vw,2.4rem); bottom: 1.7rem; display: flex; flex-direction: column; gap: .42rem; color: #ead8c7; text-align: right; pointer-events: none; }
+.morph-caption span { font: 600 .47rem var(--sans); letter-spacing: .16em; color: #d7a58f; }
+.morph-caption strong { font: 500 clamp(1.4rem,2.8vw,2.5rem) var(--serif); letter-spacing: -.02em; }
+.reduced-motion-poster { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; opacity: .9; mix-blend-mode: multiply; }
 .canvas-fallback { position: absolute; inset: 0; display: grid; place-items: center; }
 .canvas-fallback img { width: 100%; height: 100%; object-fit: contain; }
 @media (max-width: 1000px) {
@@ -184,6 +202,13 @@ img { display: block; max-width: 100%; }
   .studio-layout { gap: 4vw; }
 }
 @media (max-width: 700px) {
+  .garment-swatches { gap: .42rem; margin-left: .6rem; }
+  .swatch-heading { display: none; }
+  .swatch { width: 15px; height: 15px; }
+  .custom-cursor { display: none; }
+  .morph-caption { right: 1rem; bottom: 1rem; }
+  .morph-caption strong { font-size: 1.4rem; }
+
   .site-nav { height: 72px; padding: 0 1.1rem; }
   .brand-symbol { width: 1.9rem; height: 1.9rem; }
   .brand-name { font-size: .48rem; }
