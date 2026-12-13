@@ -18,3 +18,5 @@ Published model facts: 19,602 triangles; one static mesh. Original source downlo
 Downloaded: 2026-12-13
 Runtime optimization: retained only position and index buffers; removed unused normals, UVs, materials, and 929 KB of embedded diffuse/ORM/normal textures because the mesh is used only for surface sampling. Optimized GLB: 397,848 bytes.
 Use: Surface sampling source for the 50,000-point digital-body visual. The original mesh is not displayed in the normal-motion experience.
+
+Runtime optimization update (2026-12-13): both GLBs are encoded with EXT_meshopt_compression using glTF Transform Meshopt high preset. Runtime decoding uses Three.js MeshoptDecoder. Compressed T-shirt GLB: 878,796 bytes. Compressed human-body GLB: 83,088 bytes. Combined compressed 3D payload: 961,884 bytes (~0.96 MB). The T-shirt GLB retains its embedded base-colour, metallic-roughness and normal textures for the tactile fabric material. MikkTSpace tangents were generated before final Meshopt compression for stable normal-map rendering.
