@@ -4,6 +4,7 @@ import gsap from "gsap";
 import { ScrollTrigger } from "gsap/ScrollTrigger";
 import { SplitText } from "gsap/SplitText";
 import { FittingRoomCanvas } from "./components/FittingRoomCanvas";
+import { useProgress } from "@react-three/drei";
 import "./styles.css";
 
 gsap.registerPlugin(ScrollTrigger, SplitText);
@@ -21,9 +22,10 @@ function MagneticCursor() {
     gsap.set(cursor, { xPercent: -50, yPercent: -50 });
     const moveX = gsap.quickTo(cursor, "x", { duration: 0.42, ease: "power3.out" });
     const moveY = gsap.quickTo(cursor, "y", { duration: 0.42, ease: "power3.out" });
-    const resizeWidth = gsap.quickTo(cursor, "width", { duration: 0.38, ease: "power3.out" });
-    const resizeHeight = gsap.quickTo(cursor, "height", { duration: 0.38, ease: "power3.out" });
+    const resizeWidth = gsap.quickTo(cursor, "width", { duration: 0.42, ease: "power3.out" });
+    const resizeHeight = gsap.quickTo(cursor, "height", { duration: 0.42, ease: "power3.out" });
     const resize = (value: number) => { resizeWidth(value); resizeHeight(value); };
+    const dot = cursor.querySelector<HTMLElement>(".cursor-dot");
     const onMove = (event: PointerEvent) => { moveX(event.clientX); moveY(event.clientY); };
     const onOver = (event: PointerEvent) => {
       const target = (event.target as HTMLElement).closest<HTMLElement>("[data-cursor-label]");
@@ -32,13 +34,16 @@ function MagneticCursor() {
         if (label) label.textContent = target.dataset.cursorLabel;
         cursor.classList.add("is-labeled");
         resize(64);
+        gsap.to(dot, { opacity: 0, duration: 0.18, overwrite: true });
       } else if (action) {
         if (label) label.textContent = "VIEW";
         cursor.classList.add("is-labeled");
         resize(64);
+        gsap.to(dot, { opacity: 0, duration: 0.18, overwrite: true });
       } else {
         cursor.classList.remove("is-labeled");
-        resize(8);
+        resize(24);
+        gsap.to(dot, { opacity: 1, duration: 0.18, overwrite: true });
       }
     };
     window.addEventListener("pointermove", onMove);
@@ -50,7 +55,41 @@ function MagneticCursor() {
     };
   }, []);
 
-  return <div className="custom-cursor" ref={cursorRef} aria-hidden="true"><span className="cursor-label">Explore</span></div>;
+  return <div className="custom-cursor" ref={cursorRef} aria-hidden="true"><span className="cursor-dot" /><span className="cursor-label">INSPECT FABRIC</span></div>;
+}
+
+
+function ExperienceLoader({ onComplete }: { onComplete: () => void }) {
+  const { progress } = useProgress();
+  const overlayRef = useRef<HTMLDivElement>(null);
+  const mountedAt = useRef(performance.now());
+  const completeRef = useRef(onComplete);
+  completeRef.current = onComplete;
+  const [counter, setCounter] = useState(0);
+
+  useEffect(() => setCounter(Math.min(100, Math.round(progress))), [progress]);
+
+  useEffect(() => {
+    if (progress < 100 || !overlayRef.current) return;
+    const delay = Math.max(0, 2 - (performance.now() - mountedAt.current) / 1000);
+    const timeline = gsap.timeline({
+      delay,
+      onComplete: () => completeRef.current(),
+    });
+    timeline.to(overlayRef.current, {
+      clipPath: "inset(0% 0% 100% 0%)",
+      duration: 1.15,
+      ease: "expo.inOut",
+    });
+    return () => { timeline.kill(); };
+  }, [progress]);
+
+  return <div className="experience-loader" ref={overlayRef} role="status" aria-live="polite" aria-label={`Loading experience ${counter}%`}>
+    <span className="loader-kicker">DIGITAL FITTING ROOM / STUDIO 001</span>
+    <strong className="loader-counter">00<span>?</span>{String(counter).padStart(3, "0")}</strong>
+    <span className="loader-caption">PREPARING THE EXPERIENCE</span>
+    <span className="loader-track"><i style={{ transform: `scaleX(${counter / 100})` }} /></span>
+  </div>;
 }
 
 const SWATCHES = [
@@ -61,6 +100,8 @@ const SWATCHES = [
 
 export default function App() {
   const rootRef = useRef<HTMLElement>(null);
+  const lenisRef = useRef<Lenis | null>(null);
+  const [loaderVisible, setLoaderVisible] = useState(true);
   const heroVisualRef = useRef<HTMLDivElement>(null);
   const approachVisualRef = useRef<HTMLDivElement>(null);
   const swatchGroupRef = useRef<HTMLDivElement>(null);
@@ -89,6 +130,7 @@ export default function App() {
   useEffect(() => {
     const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     const lenis = reduced ? null : new Lenis({ lerp: 0.085, smoothWheel: true, syncTouch: false, wheelMultiplier: 0.9 });
+    lenisRef.current = lenis;
     const tick = lenis ? (time: number) => lenis.raf(time * 1000) : null;
     if (lenis && tick) {
       lenis.on("scroll", ScrollTrigger.update);
@@ -138,8 +180,14 @@ export default function App() {
       bodyScale.kill();
       if (tick) gsap.ticker.remove(tick);
       lenis?.destroy();
+      lenisRef.current = null;
     };
   }, [reducedMotion]);
+
+  useEffect(() => {
+    if (loaderVisible) lenisRef.current?.stop();
+    else lenisRef.current?.start();
+  }, [loaderVisible]);
   useEffect(() => {
     if (!rootRef.current) return;
     const splits: SplitText[] = [];
@@ -219,6 +267,7 @@ export default function App() {
 
   return (
     <main className="site-shell" ref={rootRef} id="top">
+      {loaderVisible && <ExperienceLoader onComplete={() => setLoaderVisible(false)} />}
       <div className="story-canvas-layer">
         {reducedMotion
           ? <img className="reduced-motion-poster" src="/editorial/tshirt-hanger.webp" alt="" />

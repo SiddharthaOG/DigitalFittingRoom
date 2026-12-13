@@ -45,7 +45,7 @@ function GarmentLighting({ mobile }: { mobile: boolean }) {
     <hemisphereLight args={["#fff0dc", "#675044", 0.72]} />
     <spotLight position={[1.2, 4.5, 3.4]} intensity={5} angle={0.48} penumbra={0.52} distance={11} color="#ffffff" castShadow shadow-mapSize-width={1024} shadow-mapSize-height={1024} shadow-bias={-0.00015} />
     <spotLight position={[-0.8, 2.4, -3.2]} intensity={3} angle={0.72} penumbra={0.7} distance={9} color="#d4a373" />
-    <directionalLight position={[-3, 1.2, 4]} intensity={0.9} color="#f4dfc7" />
+    <directionalLight position={[-3, 2.2, 4]} intensity={2.5} color="#f4dfc7" castShadow shadow-mapSize-width={1024} shadow-mapSize-height={1024} shadow-bias={-0.0001} />
     {!mobile && <ContactShadows position={[0, -1.28, 0]} opacity={0.38} scale={3.6} blur={2.6} far={2.2} resolution={512} color="#49352d" />}
   </>;
 }

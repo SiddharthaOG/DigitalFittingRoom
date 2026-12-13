@@ -49,7 +49,7 @@ export function GarmentModel({ mobile }: Props) {
       const materials = Array.isArray(object.material) ? object.material : [object.material];
       const refined = materials.map((source) => {
         const material = source.clone();
-        material.transparent = true;
+        material.transparent = false;
         material.opacity = 1;
         material.side = THREE.DoubleSide;
         material.depthWrite = true;
@@ -134,7 +134,7 @@ transformed += normal * fabricFold * 0.0009;`,
     group.current.traverse((object) => {
       if (!(object instanceof THREE.Mesh)) return;
       const materials = Array.isArray(object.material) ? object.material : [object.material];
-      materials.forEach((material) => { material.opacity = fade; });
+      materials.forEach((material) => { material.opacity = 1; });
     });
   });
 

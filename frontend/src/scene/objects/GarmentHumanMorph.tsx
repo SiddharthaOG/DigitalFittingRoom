@@ -99,7 +99,7 @@ function makeMorphMaterial() {
     uScrollVelocity: { value: 0 },
     uOpacity: { value: 0 },
     uColorA: { value: new THREE.Color("#F4F4F0") },
-    uColorB: { value: new THREE.Color("#ff8c7a") },
+    uColorB: { value: new THREE.Color("#F4F4F0") },
     uRimColor: { value: new THREE.Color("#d4a373") },
   };
   const material = new THREE.ShaderMaterial({
@@ -120,6 +120,7 @@ function makeMorphMaterial() {
       varying vec3 vNormal;
       varying vec3 vViewDirection;
       varying vec3 vWorldPosition;
+      varying float vRim;
       void main() {
         vec3 sourcePosition = instanceMatrix[3].xyz;
         vec3 targetPosition = aTargetPosition;
@@ -134,6 +135,7 @@ function makeMorphMaterial() {
         vec3 surfaceNormal = normalize(mix(aSourceNormal, aTargetNormal, morph));
         vNormal = normalize(mat3(viewMatrix * modelMatrix) * surfaceNormal);
         vViewDirection = normalize(-viewPosition.xyz);
+        vRim = pow(1.0 - max(dot(normalize(vNormal), vViewDirection), 0.0), 2.2);
         vWorldPosition = worldPosition.xyz;
         vSeed = seed;
       }
@@ -148,6 +150,7 @@ function makeMorphMaterial() {
       varying vec3 vNormal;
       varying vec3 vViewDirection;
       varying vec3 vWorldPosition;
+      varying float vRim;
       ${snoise}
       void main() {
         float broadGrain = snoise(vWorldPosition * 18.0 + vec3(0.0, uTime * 0.12, vSeed));
@@ -155,7 +158,7 @@ function makeMorphMaterial() {
         float weave = smoothstep(-0.65, 0.75, broadGrain * 0.72 + fineGrain * 0.28);
         float filament = smoothstep(0.08, 0.92, abs(sin(vWorldPosition.y * 170.0 + broadGrain * 3.0)));
         float shimmer = 0.55 + weave * 0.32 + filament * 0.13;
-        float rim = pow(1.0 - max(dot(normalize(vNormal), normalize(vViewDirection)), 0.0), 2.4);
+        float rim = vRim;
         vec3 woven = mix(uColorA, uColorB, clamp(weave * 0.78 + filament * 0.22, 0.0, 1.0));
         float glow = pow(1.0 - abs(dot(normalize(vNormal), normalize(vViewDirection))), 1.35);
         vec3 color = min(woven * shimmer * 1.15 + uRimColor * (rim * 0.48 + glow * 0.26), vec3(1.65));
@@ -176,7 +179,7 @@ export function GarmentHumanMorph({ mobile }: { mobile: boolean }) {
   const morph = useMemo(() => {
     const source = sampleSurface(garmentScene.clone(true), true);
     const target = sampleSurface(humanScene.clone(true), false);
-    const geometry = new THREE.SphereGeometry(1, 4, 3);
+    const geometry = new THREE.SphereGeometry(1, 6, 4);
     geometry.setAttribute("aTargetPosition", new THREE.InstancedBufferAttribute(target.positions, 3));
     geometry.setAttribute("aSourceNormal", new THREE.InstancedBufferAttribute(source.normals, 3));
     geometry.setAttribute("aTargetNormal", new THREE.InstancedBufferAttribute(target.normals, 3));
