@@ -3,7 +3,7 @@ import { Canvas, useFrame } from "@react-three/fiber";
 import { ContactShadows, PerspectiveCamera, View, useGLTF } from "@react-three/drei";
 import * as THREE from "three";
 
-const GARMENT_URL = "/models/tshirt-hanger.glb";
+const GARMENT_URL = "/models/garment.glb";
 const DEFAULT_GARMENT_COLOR = "#3A3631";
 
 type GarmentProps = {
