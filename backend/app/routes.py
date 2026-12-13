@@ -4,6 +4,7 @@ from uuid import UUID, uuid4
 from fastapi import APIRouter, HTTPException, status
 
 from app.db import get_pool
+from app.fit_scoring import calculate_fit_score
 from app.models import (
     SessionCreateRequest,
     SessionCreateResponse,
@@ -54,6 +55,13 @@ async def create_session(payload: SessionCreateRequest) -> SessionCreateResponse
     status_code=status.HTTP_202_ACCEPTED,
 )
 async def create_tryon(payload: TryOnCreateRequest) -> TryOnCreateResponse:
+    fit_score = None
+    if payload.person_image_base64 is not None:
+        try:
+            fit_score = calculate_fit_score(payload.person_image_base64, payload.garment_size)
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+
     pool = get_pool()
 
     async with pool.acquire() as connection:
@@ -71,11 +79,12 @@ async def create_tryon(payload: TryOnCreateRequest) -> TryOnCreateResponse:
         await _mock_clothsy_create_tryon(session["person_image_id"], payload.garment_id)
         await connection.execute(
             """
-            INSERT INTO tryon_results (session_id, garment_id, status)
-            VALUES ($1, $2, 'processing')
+            INSERT INTO tryon_results (session_id, garment_id, status, fit_score)
+            VALUES ($1, $2, 'processing', $3)
             """,
             payload.session_id,
             payload.garment_id,
+            fit_score,
         )
 
     return TryOnCreateResponse()
@@ -99,7 +108,7 @@ async def get_tryon_status(session_id: str) -> TryOnStatusResponse:
         row = await connection.fetchrow(
             """
             UPDATE tryon_results
-            SET status = 'done', result_url = $2, fit_score = 87.5
+            SET status = 'done', result_url = $2
             WHERE id = (
                 SELECT id
                 FROM tryon_results
