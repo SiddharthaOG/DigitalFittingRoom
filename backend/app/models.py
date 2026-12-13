@@ -1,3 +1,4 @@
+from datetime import datetime
 from decimal import Decimal
 from uuid import UUID
 
@@ -55,15 +56,11 @@ class WardrobeItem(BaseModel):
     user_id: UUID
     result_url: str
     fit_score: Decimal | float
-    created_at: str
+    created_at: datetime
 
 
-class WardrobeSaveResponse(BaseModel):
-    id: UUID
-    user_id: UUID
-    result_url: str
-    fit_score: Decimal | float
-    created_at: str
+class WardrobeSaveResponse(WardrobeItem):
+    pass
 
 
 class WardrobeListResponse(BaseModel):
