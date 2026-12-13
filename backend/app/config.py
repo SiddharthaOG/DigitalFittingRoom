@@ -11,12 +11,12 @@ class Settings(BaseSettings):
         case_sensitive=False,
     )
 
-    clothsy_api_key: str = ""
     database_url: str = ""
-    segment_person: bool = False
+    clothsy_api_key: str = ""
     clothsy_mock: bool = True
-    poll_interval_ms: int = 2500
-    tryon_timeout_ms: int = 180_000
+    cors_origins: list[str] = ["*"]
+    db_pool_min_size: int = 1
+    db_pool_max_size: int = 10
 
 
 settings = Settings()
