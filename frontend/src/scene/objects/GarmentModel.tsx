@@ -61,6 +61,6 @@ export function GarmentModel({ visibleUntil, mobile }: Props) {
       materials.forEach((material) => { material.opacity = fade; });
     });
   });
-  return <group ref={group} position={mobile ? [1.92, -0.1, 0] : [1.52, 0.02, 0]}><primitive object={garment} /></group>;
+  return <group ref={group} position={[0, 0.02, 0]}><primitive object={garment} /></group>;
 }
 useGLTF.preload("/models/tshirt-hanger.glb");

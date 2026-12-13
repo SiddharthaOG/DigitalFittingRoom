@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef } from "react";
+import { useEffect, useMemo, useRef, type RefObject } from "react";
 import { useFrame } from "@react-three/fiber";
 import * as THREE from "three";
 import { MeshSurfaceSampler } from "three/addons/math/MeshSurfaceSampler.js";
@@ -47,7 +47,7 @@ const fragmentShader = `
   }
 `;
 
-function DigitalBody({ mobile }: { mobile: boolean }) {
+function DigitalBody({ mobile, viewportRef }: { mobile: boolean; viewportRef: RefObject<HTMLDivElement | null> }) {
   const { scene } = useGLTF("/models/human-body.glb");
   const pointsRef = useRef<THREE.Points>(null);
   const progressRef = useRef(0);
@@ -106,24 +106,26 @@ function DigitalBody({ mobile }: { mobile: boolean }) {
 
   useEffect(() => {
     const onProgress = (event: Event) => { if (!reducedMotion) progressRef.current = (event as CustomEvent<number>).detail; };
+    const viewport = viewportRef.current;
     const onPointer = (event: PointerEvent) => {
-      if (reducedMotion) return;
-      mouseRef.current.set((event.clientX / window.innerWidth) * 2 - 1, -((event.clientY / window.innerHeight) * 2 - 1));
+      if (reducedMotion || !viewport) return;
+      const bounds = viewport.getBoundingClientRect();
+      mouseRef.current.set(((event.clientX - bounds.left) / bounds.width) * 2 - 1, -(((event.clientY - bounds.top) / bounds.height) * 2 - 1));
       activeRef.current = 1;
     };
     const onLeave = () => { activeRef.current = 0; };
     if (reducedMotion) { progressRef.current = 1; material.uniforms.uProgress.value = 1; }
     window.addEventListener("dfr:story-progress", onProgress);
-    window.addEventListener("pointermove", onPointer, { passive: true });
+    viewport?.addEventListener("pointermove", onPointer, { passive: true });
+    viewport?.addEventListener("pointerleave", onLeave);
     window.addEventListener("blur", onLeave);
-    window.addEventListener("pointerleave", onLeave);
     return () => {
       window.removeEventListener("dfr:story-progress", onProgress);
-      window.removeEventListener("pointermove", onPointer);
+      viewport?.removeEventListener("pointermove", onPointer);
+      viewport?.removeEventListener("pointerleave", onLeave);
       window.removeEventListener("blur", onLeave);
-      window.removeEventListener("pointerleave", onLeave);
     };
-  }, []);
+  }, [reducedMotion, material, viewportRef]);
 
   useFrame((state, delta) => {
     material.uniforms.uProgress.value = THREE.MathUtils.damp(material.uniforms.uProgress.value, THREE.MathUtils.clamp((progressRef.current - 0.28) / 0.4, 0, 1), 3.2, delta);
@@ -139,7 +141,7 @@ function DigitalBody({ mobile }: { mobile: boolean }) {
   });
 
   useEffect(() => () => { geometry.dispose(); material.dispose(); }, [geometry, material]);
-  return <points ref={pointsRef} geometry={geometry} material={material} position={mobile ? [0.12, -0.04, 0] : [0.72, -0.04, 0]} />;
+  return <points ref={pointsRef} geometry={geometry} material={material} position={[0, -0.04, 0]} />;
 }
 useGLTF.preload("/models/human-body.glb");
 export { DigitalBody };

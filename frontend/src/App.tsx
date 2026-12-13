@@ -42,6 +42,8 @@ function MagneticCursor() {
 
 export default function App() {
   const rootRef = useRef<HTMLElement>(null);
+  const heroVisualRef = useRef<HTMLDivElement>(null);
+  const studioPreviewRef = useRef<HTMLDivElement>(null);
   const [photo, setPhoto] = useState<File | null>(null);
   const [photoUrl, setPhotoUrl] = useState<string | null>(null);
 
@@ -157,7 +159,7 @@ export default function App() {
 
   return (
     <main className="site-shell" ref={rootRef} id="top">
-      <div className="story-canvas-layer"><FittingRoomCanvas /></div>
+      <div className="story-canvas-layer"><FittingRoomCanvas heroVisualRef={heroVisualRef} studioPreviewRef={studioPreviewRef} /></div>
       <MagneticCursor />
       <header className="site-nav">
         <a className="brand-lockup" href="#top" aria-label="Digital Fitting Room home">
@@ -195,7 +197,7 @@ export default function App() {
           <div className="hero-index"><span>01</span><i /> A NEW WAY TO SEE YOURSELF</div>
         </div>
 
-        <div className="hero-visual">
+        <div className="hero-visual" ref={heroVisualRef}>
           <div className="visual-topline"><span>OBJECT STUDY — 001</span><span>FORM / FABRIC / FEEL</span></div>
 
           <div className="visual-caption">
@@ -279,7 +281,7 @@ export default function App() {
           </div>
           <div className="studio-frame">
             <div className="studio-frame-head"><span>YOUR FITTING SPACE</span><span>PREVIEW / 001</span></div>
-            <div className="studio-preview">
+            <div className="studio-preview" ref={studioPreviewRef}>
               {photoUrl ? <img src={photoUrl} alt="Your selected fitting preview" /> : <div className="studio-placeholder"><div className="placeholder-mark">DFR</div><span>YOUR PHOTO<br />WILL APPEAR HERE</span><i>+</i></div>}
             </div>
             <div className="studio-frame-foot"><span>{photo ? photo.name : "NO IMAGE SELECTED"}</span><span>{photo ? "READY TO PREVIEW" : "WAITING FOR YOU"}</span></div>
