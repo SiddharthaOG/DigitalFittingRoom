@@ -1,0 +1,24 @@
+﻿services:
+  - type: web
+    name: dfr-backend
+    runtime: python
+    plan: free
+    rootDir: backend
+    buildCommand: pip install -r requirements.txt
+    startCommand: uvicorn app.main:app --host 0.0.0.0 --port $PORT
+    healthCheckPath: /health
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.12.8
+      - key: DATABASE_URL
+        sync: false
+      - key: CLOTHSY_API_KEY
+        sync: false
+      - key: SEGMENT_PERSON
+        value: "false"
+      - key: CLOTHSY_MOCK
+        value: "true"
+      - key: POLL_INTERVAL_MS
+        value: "2500"
+      - key: TRYON_TIMEOUT_MS
+        value: "180000"
