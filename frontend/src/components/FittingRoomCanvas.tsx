@@ -23,7 +23,7 @@ export function FittingRoomCanvas({ photoReady, photoName, onPhotoChange, mobile
       <Canvas camera={{ position: [0, 0.3, 8], fov: 38 }} dpr={mobile ? [1, 1.25] : [1, 1.75]}
         gl={{ antialias: !mobile, alpha: true, powerPreference: "high-performance" }} onCreated={() => setSceneReady(true)}>
         <Suspense fallback={null}>
-          <ScrollControls pages={4} damping={0.18} style={{ zIndex: 3 }}>
+          <ScrollControls pages={4} damping={0.12} maxSpeed={0.35} style={{ zIndex: 3, overflowY: "auto", overflowX: "hidden", overscrollBehaviorY: "contain", WebkitOverflowScrolling: "touch" }}>
             <NarrativeScene photoReady={photoReady} onNarrativeEvent={handleEvent} />
             <NarrativePanels photoReady={photoReady} photoName={photoName} onPhotoChange={onPhotoChange} />
           </ScrollControls>

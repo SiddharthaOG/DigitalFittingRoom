@@ -14,7 +14,8 @@
 }
 * { box-sizing: border-box; }
 html, body, #root { width: 100%; min-width: 320px; min-height: 100%; margin: 0; }
-body { overflow-x: hidden; }
+html { scroll-behavior: smooth; }
+body { overflow-x: hidden; overscroll-behavior-y: none; }
 button, input { font: inherit; }
 button { cursor: pointer; }
 .experience { min-height: 100vh; background: #090909; }
@@ -28,12 +29,16 @@ button { cursor: pointer; }
 .wordmark-mark { display: grid; place-items: center; width: 1.8rem; height: 1.8rem; border: 1px solid var(--gold); color: var(--gold); font: 700 1rem Manrope, sans-serif; }
 .header-track { color: #8e8b83; font-size: .58rem; letter-spacing: .14em; }
 .header-track i { display: inline-block; width: 3px; height: 3px; margin: 0 .55rem .12rem; border-radius: 50%; background: var(--gold); }
-.experience-stage { position: relative; height: 100vh; min-height: 620px; overflow: hidden; }
+.experience-stage { position: relative; height: 100svh; min-height: 620px; overflow: hidden; isolation: isolate; }
 .experience-stage canvas { position: absolute; inset: 0; z-index: 1; }
 .scene-backdrop { position: absolute; inset: 0; z-index: 0; background: radial-gradient(ellipse at 50% 43%, #29271f 0%, #121310 34%, #090909 74%); }
-.story-scroll { width: 100vw; }
-.story-panel { position: relative; display: flex; align-items: center; min-height: 100vh; width: 100vw; padding: 6rem clamp(1.5rem, 9vw, 9rem); }
+.story-scroll { width: 100vw; min-height: 400vh; }
+.experience-stage > div[style*="overflow"] { scrollbar-width: thin; scrollbar-color: rgba(198,170,125,.45) rgba(255,255,255,.025); overscroll-behavior-y: contain; touch-action: pan-y; }
+.experience-stage > div[style*="overflow"]::-webkit-scrollbar { width: 6px; }
+.experience-stage > div[style*="overflow"]::-webkit-scrollbar-thumb { background: rgba(198,170,125,.42); border-radius: 99px; }
+.story-panel { position: relative; display: flex; align-items: center; min-height: 100vh; width: 100%; padding: 6rem clamp(1.5rem, 9vw, 9rem); }
 .story-copy { width: min(36rem, 48vw); text-shadow: 0 2px 24px rgba(0,0,0,.48); }
+.story-panel-1, .story-panel-3 { justify-content: flex-end; }
 .story-panel-1 .story-copy, .story-panel-3 .story-copy { margin-left: auto; }
 .story-panel-2 .story-copy { width: min(34rem, 48vw); }
 .story-panel-4 .story-copy { margin-left: auto; margin-right: 4vw; }
@@ -72,7 +77,7 @@ button { cursor: pointer; }
 @media (max-width: 700px) {
   .header-track { display: none; }
   .site-header { padding: 1.1rem 1.25rem; }
-  .story-panel { align-items: flex-end; padding: 7rem 1.5rem 8rem; }
+  .story-panel { align-items: flex-end; justify-content: flex-start; padding: 7rem 1.5rem 8rem; }
   .story-copy, .story-panel-2 .story-copy, .story-panel-4 .story-copy { width: 100%; margin: 0; }
   .story-panel h1 { font-size: clamp(3.3rem, 15vw, 5rem); }
   .story-description { max-width: 25rem; font-size: .92rem; }
