@@ -1,0 +1,20 @@
+DigitalFittingRoom 3D asset provenance
+
+Asset: tshirt-hanger.glb
+Title: T-Shirt on Hanger
+Source: Mint Ã¢â‚¬â€ https://mint.gg/free-3d-models/t-shirt-on-hanger
+License: CC0 1.0 Universal (public domain dedication)
+License URL: https://creativecommons.org/publicdomain/zero/1.0/
+Model facts published by source: 18,728 triangles; approximately 1.3 MB; embedded PBR textures.
+Downloaded: 2026-12-13
+
+The source page dedicates the model to the public domain under CC0 1.0. This project retains this provenance record for traceability. The corresponding editorial preview images in ../editorial/ are published under the same CC0 dedication.
+
+Asset: human-body.glb
+Title: Realistic Human
+Source: Mint Ã¢â‚¬â€ https://mint.gg/free-3d-models/realistic-human
+License: CC0 1.0 Universal (public domain dedication)
+Published model facts: 19,602 triangles; one static mesh. Original source download: 1.33 MB.
+Downloaded: 2026-12-13
+Runtime optimization: retained only position and index buffers; removed unused normals, UVs, materials, and 929 KB of embedded diffuse/ORM/normal textures because the mesh is used only for surface sampling. Optimized GLB: 397,848 bytes.
+Use: Surface sampling source for the 50,000-point digital-body visual. The original mesh is not displayed in the normal-motion experience.
