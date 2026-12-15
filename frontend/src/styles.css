@@ -508,26 +508,84 @@ html.is-loading, html.is-loading body { overflow: hidden; }
   .foundation-index { margin-top: 1.6rem; }
 }
 
-/* Monument loader: preloading remains visual while native scroll is locked. */
+/* Kinetic loader: reference motion, expressed only through the DFR palette. */
 .monument-loader {
   position: fixed;
   z-index: 9999;
   inset: 0;
   display: grid;
-  place-items: center;
+  grid-template-columns: clamp(64px, 6vw, 84px) minmax(0, 1fr);
   width: 100%;
-  height: 100vh;
+  height: 100svh;
   overflow: hidden;
-  color: #24231f;
-  background: #F4F4F0;
+  color: var(--ink);
+  background: var(--accent);
+  will-change: clip-path;
+}
+.monument-loader__sidebar {
+  position: relative;
+  z-index: 3;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: space-between;
+  padding: 1.35rem .5rem;
+  border-right: 1px solid color-mix(in srgb, var(--paper-light) 24%, transparent);
+  color: var(--paper-light);
+  background: var(--accent);
+}
+.monument-loader__sidebar strong { font: 700 .72rem var(--display); letter-spacing: .08em; }
+.monument-loader__sidebar > span { font: 600 .52rem var(--sans); letter-spacing: .16em; }
+.monument-loader__sidebar small {
+  color: var(--paper-light);
+  font: 600 .43rem var(--sans);
+  letter-spacing: .18em;
+  writing-mode: vertical-rl;
+  transform: rotate(180deg);
+}
+.monument-loader__panel {
+  position: relative;
+  isolation: isolate;
+  display: grid;
+  place-items: center;
+  min-width: 0;
+  overflow: hidden;
+  background: var(--paper-light);
+}
+.monument-loader__wash {
+  position: absolute;
+  z-index: -2;
+  inset: 0;
+  background: linear-gradient(128deg, var(--paper-light) 0 36%, color-mix(in srgb, var(--accent) 7%, var(--paper-light)) 36% 100%);
+}
+.monument-loader__geometry {
+  position: absolute;
+  z-index: -1;
+  inset: -12%;
+  color: var(--accent);
+  opacity: .16;
+  pointer-events: none;
   will-change: transform;
 }
+.monument-loader__geometry-drift,
+.monument-loader__geometry svg { width: 100%; height: 100%; }
+.monument-loader__geometry-drift { will-change: transform; }
+.monument-loader__geometry pattern path {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: .75;
+  vector-effect: non-scaling-stroke;
+}
 .monument-loader__content {
+  position: relative;
+  z-index: 2;
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
   width: 100%;
+  padding: 5rem clamp(1.25rem, 5vw, 5rem);
+  will-change: transform, opacity;
 }
 .monument-loader__label {
   font: 600 .56rem var(--sans);
@@ -537,22 +595,70 @@ html.is-loading, html.is-loading body { overflow: hidden; }
 }
 .monument-loader__counter {
   display: block;
-  margin: clamp(2rem, 5vh, 4rem) 0 clamp(1.6rem, 4vh, 3rem);
-  font: 400 clamp(10rem, 31vw, 30rem)/.68 var(--serif);
+  margin: clamp(2rem, 5vh, 4rem) 0 clamp(1.6rem, 4vh, 3rem) clamp(2rem, 7vw, 8rem);
+  font: 400 clamp(10rem, 29vw, 29rem)/.68 var(--serif);
   letter-spacing: -.075em;
   will-change: transform;
 }
+.monument-loader__ticker {
+  width: min(340px, 72vw);
+  height: .9rem;
+  overflow: hidden;
+  color: var(--accent);
+  font: 600 .53rem/.9rem var(--sans);
+  letter-spacing: .18em;
+  text-align: center;
+}
+.monument-loader__ticker-track { will-change: transform; }
+.monument-loader__ticker-track span { display: block; height: .9rem; white-space: nowrap; }
 .monument-loader__line {
   display: block;
   width: min(320px, 52vw);
   height: 1px;
-  margin-top: 2rem;
-  background: #9B3A31;
+  margin-top: 1.8rem;
+  background: var(--accent);
   will-change: transform;
 }
+.monument-loader__corner {
+  position: absolute;
+  z-index: 3;
+  left: clamp(1.25rem, 3vw, 3rem);
+  right: clamp(1.25rem, 3vw, 3rem);
+  font: 600 .52rem var(--sans);
+  letter-spacing: .15em;
+  text-align: center;
+}
+.monument-loader__corner--top { top: 1.8rem; }
+.monument-loader__corner--bottom { bottom: 1.8rem; }
+.monument-loader__edition {
+  position: absolute;
+  z-index: 3;
+  top: 50%;
+  right: 1.5rem;
+  color: var(--accent);
+  font: 600 .43rem var(--sans);
+  letter-spacing: .17em;
+  writing-mode: vertical-rl;
+}
 @media (max-width: 700px) {
-  .monument-loader__label { font-size: .48rem; letter-spacing: .16em; }
-  .monument-loader__counter { font-size: clamp(9rem, 48vw, 15rem); }
+  .monument-loader { grid-template-columns: 1fr; grid-template-rows: 44px minmax(0, 1fr); }
+  .monument-loader__sidebar {
+    flex-direction: row;
+    padding: 0 1rem;
+    border-right: 0;
+    border-bottom: 1px solid color-mix(in srgb, var(--paper-light) 24%, transparent);
+  }
+  .monument-loader__sidebar strong { font-size: .62rem; }
+  .monument-loader__sidebar > span { margin-left: auto; }
+  .monument-loader__sidebar small { margin-left: 1rem; font-size: .38rem; writing-mode: initial; transform: none; }
+  .monument-loader__content { padding: 4.5rem 1.25rem; }
+  .monument-loader__label { font-size: .46rem; letter-spacing: .16em; }
+  .monument-loader__counter { margin-left: 1.5rem; font-size: clamp(8.5rem, 45vw, 15rem); }
+  .monument-loader__corner { font-size: .4rem; letter-spacing: .11em; }
+  .monument-loader__corner--top { top: 1.2rem; }
+  .monument-loader__corner--bottom { bottom: 1.2rem; }
+  .monument-loader__edition { display: none; }
+  .monument-loader__geometry { inset: -20%; }
 }
 
 /* Mock fitting flow: the completed request reveals the Rust particle material. */

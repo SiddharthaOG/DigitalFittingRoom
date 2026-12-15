@@ -5,12 +5,24 @@ import gsap from "gsap";
 useGLTF.preload("/models/garment.glb");
 useGLTF.preload("/models/body.glb");
 
+const TICKER_LABELS = [
+  "PREPARING THE EXPERIENCE",
+  "FORM FOLLOWS FEELING",
+  "FIT IS PERSONAL",
+] as const;
+
+const LOADER_WAVE_START = "polygon(0% 0%, 100% 0%, 100% 100%, 75% 100%, 50% 100%, 25% 100%, 0% 100%)";
+const LOADER_WAVE_END = "polygon(0% -120%, 100% -120%, 100% -12%, 75% -2%, 50% -18%, 25% -5%, 0% -15%)";
+
 export function Loader({ onComplete }: { onComplete: () => void }) {
   const { progress } = useProgress();
   const loaderRef = useRef<HTMLDivElement>(null);
   const contentRef = useRef<HTMLDivElement>(null);
   const numberRef = useRef<HTMLElement>(null);
   const lineRef = useRef<HTMLSpanElement>(null);
+  const geometryRef = useRef<HTMLDivElement>(null);
+  const geometryDriftRef = useRef<HTMLDivElement>(null);
+  const tickerRef = useRef<HTMLDivElement>(null);
   const onCompleteRef = useRef(onComplete);
   const startedAt = useRef(performance.now());
   const displayedProgress = useRef({ value: 0 });
@@ -25,9 +37,10 @@ export function Loader({ onComplete }: { onComplete: () => void }) {
   useEffect(() => {
     const number = numberRef.current;
     if (!number) return;
+    const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     const tween = gsap.to(displayedProgress.current, {
       value: progress,
-      duration: 0.55,
+      duration: reducedMotion ? 0 : 0.55,
       ease: "power2.out",
       onUpdate: () => {
         number.textContent = String(Math.min(100, Math.floor(displayedProgress.current.value))).padStart(2, "0");
@@ -40,12 +53,21 @@ export function Loader({ onComplete }: { onComplete: () => void }) {
     const content = contentRef.current;
     const number = numberRef.current;
     const line = lineRef.current;
-    if (!content || !number || !line || window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    const geometry = geometryRef.current;
+    const geometryDrift = geometryDriftRef.current;
+    const ticker = tickerRef.current;
+    if (!content || !number || !line || !geometry || !geometryDrift || !ticker) return;
+    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      gsap.set(line, { scaleX: 1, opacity: 0.75 });
+      return;
+    }
 
     const contentX = gsap.quickTo(content, "x", { duration: 0.8, ease: "power3.out" });
     const contentY = gsap.quickTo(content, "y", { duration: 0.8, ease: "power3.out" });
     const numberX = gsap.quickTo(number, "x", { duration: 0.65, ease: "power3.out" });
     const numberY = gsap.quickTo(number, "y", { duration: 0.65, ease: "power3.out" });
+    const geometryX = gsap.quickTo(geometry, "x", { duration: 1.1, ease: "power3.out" });
+    const geometryY = gsap.quickTo(geometry, "y", { duration: 1.1, ease: "power3.out" });
     const move = (event: PointerEvent) => {
       const x = event.clientX / window.innerWidth - 0.5;
       const y = event.clientY / window.innerHeight - 0.5;
@@ -53,6 +75,8 @@ export function Loader({ onComplete }: { onComplete: () => void }) {
       contentY(y * 8);
       numberX(x * 24);
       numberY(y * 16);
+      geometryX(x * -22);
+      geometryY(y * -16);
     };
 
     gsap.set(line, { transformOrigin: "center" });
@@ -64,27 +88,52 @@ export function Loader({ onComplete }: { onComplete: () => void }) {
       yoyo: true,
       ease: "sine.inOut",
     });
+    const drift = gsap.to(geometryDrift, {
+      x: 34,
+      y: -20,
+      duration: 5.5,
+      repeat: -1,
+      yoyo: true,
+      ease: "sine.inOut",
+    });
+    const tickerTimeline = gsap.timeline({ repeat: -1 })
+      .to(ticker, { yPercent: -25, duration: 0.55, ease: "expo.inOut" }, 0.85)
+      .to(ticker, { yPercent: -50, duration: 0.55, ease: "expo.inOut" }, "+=0.85")
+      .to(ticker, { yPercent: -75, duration: 0.55, ease: "expo.inOut" }, "+=0.85")
+      .to({}, { duration: 0.85 });
+
     window.addEventListener("pointermove", move, { passive: true });
     return () => {
       window.removeEventListener("pointermove", move);
       breathing.kill();
-      gsap.killTweensOf([content, number]);
+      drift.kill();
+      tickerTimeline.kill();
+      gsap.killTweensOf([content, number, geometry]);
     };
   }, []);
 
   useEffect(() => {
     const loader = loaderRef.current;
-    if (progress < 100 || !loader) return;
+    const content = contentRef.current;
+    if (progress < 100 || !loader || !content) return;
 
     let timeline: gsap.core.Timeline | null = null;
-    const minimumIdleTime = 1_500;
+    const minimumIdleTime = 1_250;
     const delay = Math.max(0, minimumIdleTime - (performance.now() - startedAt.current));
     const timeout = window.setTimeout(() => {
       const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
       timeline = gsap.timeline({ onComplete: () => onCompleteRef.current() });
-      timeline.to(loader, reducedMotion
-        ? { opacity: 0, ease: "none", duration: 0.15 }
-        : { y: "-100%", ease: "expo.inOut", duration: 1.15 });
+      if (reducedMotion) {
+        timeline.to(loader, { opacity: 0, ease: "none", duration: 0.15 });
+      } else {
+        timeline
+          .to(content, { y: -36, opacity: 0, duration: 0.42, ease: "power2.in" }, 0)
+          .fromTo(loader, { clipPath: LOADER_WAVE_START }, {
+            clipPath: LOADER_WAVE_END,
+            duration: 0.9,
+            ease: "expo.inOut",
+          }, 0);
+      }
     }, delay);
 
     return () => {
@@ -94,15 +143,51 @@ export function Loader({ onComplete }: { onComplete: () => void }) {
   }, [progress]);
 
   return (
-    <div ref={loaderRef} className="monument-loader" role="status" aria-live="polite" aria-label={`Preparing the experience: ${Math.floor(progress)}%`}>
-      <span className="monument-loader__corner monument-loader__corner--top">AXIAL TECHNOLOGIES / DIGITAL FITTING ROOM</span>
-      <div className="monument-loader__content" ref={contentRef}>
-        <span className="monument-loader__label">AN EXPERIMENT IN FIT, FORM &amp; FEELING</span>
-        <strong ref={numberRef} className="monument-loader__counter" aria-hidden="true">00</strong>
-        <span className="monument-loader__label">PREPARING THE EXPERIENCE</span>
-        <span ref={lineRef} className="monument-loader__line" aria-hidden="true" />
+    <div
+      ref={loaderRef}
+      className="monument-loader"
+      role="status"
+      aria-live="polite"
+      aria-label={`Preparing the experience: ${Math.floor(progress)}%`}
+      style={{ clipPath: LOADER_WAVE_START }}
+    >
+      <aside className="monument-loader__sidebar" aria-hidden="true">
+        <strong>AXIAL</strong>
+        <span>DFR / 001</span>
+        <small>FIT · FORM · FEELING</small>
+      </aside>
+
+      <div className="monument-loader__panel">
+        <div className="monument-loader__wash" aria-hidden="true" />
+        <div className="monument-loader__geometry" ref={geometryRef} aria-hidden="true">
+          <div className="monument-loader__geometry-drift" ref={geometryDriftRef}>
+            <svg viewBox="0 0 1200 900" preserveAspectRatio="xMidYMid slice">
+              <defs>
+                <pattern id="loader-chevrons" width="92" height="92" patternUnits="userSpaceOnUse" patternTransform="rotate(-18)">
+                  <path d="M -46 0 L 0 46 L 46 0 M 0 46 L 46 92 L 92 46 M 46 0 L 92 46 L 138 0" />
+                </pattern>
+              </defs>
+              <rect width="1200" height="900" fill="url(#loader-chevrons)" />
+            </svg>
+          </div>
+        </div>
+
+        <span className="monument-loader__corner monument-loader__corner--top">AXIAL TECHNOLOGIES / DIGITAL FITTING ROOM</span>
+        <div className="monument-loader__content" ref={contentRef}>
+          <span className="monument-loader__label">AN EXPERIMENT IN FIT, FORM &amp; FEELING</span>
+          <strong ref={numberRef} className="monument-loader__counter" aria-hidden="true">00</strong>
+          <div className="monument-loader__ticker" aria-label={TICKER_LABELS.join(", ")}>
+            <div className="monument-loader__ticker-track" ref={tickerRef} aria-hidden="true">
+              {[...TICKER_LABELS, TICKER_LABELS[0]].map((label, index) => (
+                <span key={`${label}-${index}`}>{label}</span>
+              ))}
+            </div>
+          </div>
+          <span ref={lineRef} className="monument-loader__line" aria-hidden="true" />
+        </div>
+        <span className="monument-loader__corner monument-loader__corner--bottom">AXIAL TECHNOLOGIES <span>©</span> HACKWITHFASHION 2026</span>
+        <span className="monument-loader__edition" aria-hidden="true">OBJECT / BODY / FIT</span>
       </div>
-      <span className="monument-loader__corner monument-loader__corner--bottom">AXIAL TECHNOLOGIES <span>©</span> HACKWITHFASHION 2026</span>
     </div>
   );
 }
