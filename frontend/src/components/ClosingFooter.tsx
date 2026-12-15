@@ -12,7 +12,7 @@ export function ClosingFooter() {
       <footer className="site-footer">
         <Brand footer />
         <span>AN EXPERIMENT IN FIT, FORM &amp; FEELING.</span>
-        <span>HACKWITHFASHION 2026</span>
+        <span>AXIAL TECHNOLOGIES<br />© HACKWITHFASHION 2026</span>
         <a href="#top" aria-label="Back to top">↑</a>
       </footer>
     </>

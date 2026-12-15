@@ -95,14 +95,14 @@ export function Loader({ onComplete }: { onComplete: () => void }) {
 
   return (
     <div ref={loaderRef} className="monument-loader" role="status" aria-live="polite" aria-label={`Preparing the experience: ${Math.floor(progress)}%`}>
-      <span className="monument-loader__corner monument-loader__corner--top">DIGITAL FITTING ROOM / STUDIO 001</span>
+      <span className="monument-loader__corner monument-loader__corner--top">AXIAL TECHNOLOGIES / DIGITAL FITTING ROOM</span>
       <div className="monument-loader__content" ref={contentRef}>
         <span className="monument-loader__label">AN EXPERIMENT IN FIT, FORM &amp; FEELING</span>
         <strong ref={numberRef} className="monument-loader__counter" aria-hidden="true">00</strong>
         <span className="monument-loader__label">PREPARING THE EXPERIENCE</span>
         <span ref={lineRef} className="monument-loader__line" aria-hidden="true" />
       </div>
-      <span className="monument-loader__corner monument-loader__corner--bottom">STUDIO 001 <span>©</span> HACKWITHFASHION 2026</span>
+      <span className="monument-loader__corner monument-loader__corner--bottom">AXIAL TECHNOLOGIES <span>©</span> HACKWITHFASHION 2026</span>
     </div>
   );
 }
