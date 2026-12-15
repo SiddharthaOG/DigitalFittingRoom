@@ -15,10 +15,11 @@ export function SolidGarment({ model, color, progress, mouse, reducedMotion }: S
   const tilt = useRef<THREE.Group>(null);
   const spinner = useRef<THREE.Group>(null);
 
-  const materials = useMemo(() => {
+  const { sceneModel, materials } = useMemo(() => {
     const created: THREE.MeshStandardMaterial[] = [];
+    const sceneModel = model.clone(true);
 
-    model.traverse((object) => {
+    sceneModel.traverse((object) => {
       if (!(object instanceof THREE.Mesh)) return;
       const sourceMaterials = Array.isArray(object.material) ? object.material : [object.material];
       const refined = sourceMaterials.map((source) => {
@@ -72,7 +73,7 @@ export function SolidGarment({ model, color, progress, mouse, reducedMotion }: S
       object.receiveShadow = true;
     });
 
-    return created;
+    return { sceneModel, materials: created };
   }, [color, model, progress]);
 
   useEffect(() => () => {
@@ -104,7 +105,7 @@ export function SolidGarment({ model, color, progress, mouse, reducedMotion }: S
 
   return (
     <group ref={tilt} name="solid-garment">
-      <group ref={spinner}><primitive object={model} /></group>
+      <group ref={spinner}><primitive object={sceneModel} /></group>
     </group>
   );
 }
