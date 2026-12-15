@@ -25,15 +25,16 @@ async function request<Response>(path: string, init?: RequestInit): Promise<Resp
   return response.json() as Promise<Response>;
 }
 
-export function createSession(base64: string): Promise<SessionCreateResponse> {
+export function createSession(base64: string, signal?: AbortSignal): Promise<SessionCreateResponse> {
   const payload: SessionCreateRequest = { person_image_base64: base64 };
   return request<SessionCreateResponse>("/session", {
     method: "POST",
     body: JSON.stringify(payload),
+    signal,
   });
 }
 
-export function createTryon(sessionId: string, garmentId: string): Promise<TryOnCreateResponse> {
+export function createTryon(sessionId: string, garmentId: string, signal?: AbortSignal): Promise<TryOnCreateResponse> {
   const payload: TryOnCreateRequest = {
     session_id: sessionId,
     garment_id: garmentId,
@@ -41,9 +42,10 @@ export function createTryon(sessionId: string, garmentId: string): Promise<TryOn
   return request<TryOnCreateResponse>("/tryon", {
     method: "POST",
     body: JSON.stringify(payload),
+    signal,
   });
 }
 
-export function getTryonStatus(sessionId: string): Promise<TryOnStatusResponse> {
-  return request<TryOnStatusResponse>(`/tryon/${encodeURIComponent(sessionId)}/status`);
+export function getTryonStatus(sessionId: string, signal?: AbortSignal): Promise<TryOnStatusResponse> {
+  return request<TryOnStatusResponse>(`/tryon/${encodeURIComponent(sessionId)}/status`, { signal });
 }
