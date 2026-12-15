@@ -1,4 +1,6 @@
+import { useCallback, useState } from "react";
 import type { TryonFlowState } from "../hooks/useTryon";
+import { FitConciergePanel } from "./FitConciergePanel";
 
 const UPLOAD_LABELS = {
   idle: "ADD YOUR PHOTO",
@@ -11,14 +13,18 @@ const UPLOAD_LABELS = {
 type Act3FittingSpaceProps = {
   tryon: TryonFlowState;
   previewUrl: string | null;
+  garmentId: string;
   onPhotoSelect: (file: File) => void;
 };
 
-export function Act3FittingSpace({ tryon, previewUrl, onPhotoSelect }: Act3FittingSpaceProps) {
+export function Act3FittingSpace({ tryon, previewUrl, garmentId, onPhotoSelect }: Act3FittingSpaceProps) {
   const busy = tryon.status === "uploading" || tryon.status === "processing";
   const hasPhoto = Boolean(previewUrl);
+  const [conciergeOpen, setConciergeOpen] = useState(false);
+  const closeConcierge = useCallback(() => setConciergeOpen(false), []);
 
   return (
+    <>
     <section className="studio-section" id="studio" aria-labelledby="studio-title">
       <div className="section-meta"><span>03 / THE FIT</span><span>MAKE ROOM FOR YOU</span></div>
       <div className="studio-layout">
@@ -55,6 +61,16 @@ export function Act3FittingSpace({ tryon, previewUrl, onPhotoSelect }: Act3Fitti
               {tryon.status === "done" && tryon.resultUrl ? <a href={tryon.resultUrl} target="_blank" rel="noreferrer">VIEW GENERATED RESULT ↗</a> : null}
             </div>
           ) : null}
+          <button
+            type="button"
+            className="concierge-trigger"
+            data-cursor-label="ASK FIT CONCIERGE"
+            aria-haspopup="dialog"
+            aria-expanded={conciergeOpen}
+            onClick={() => setConciergeOpen(true)}
+          >
+            ASK FIT CONCIERGE <span aria-hidden="true">↗</span>
+          </button>
         </div>
 
         <div className="studio-frame" data-frame-reveal>
@@ -76,5 +92,7 @@ export function Act3FittingSpace({ tryon, previewUrl, onPhotoSelect }: Act3Fitti
         </div>
       </div>
     </section>
+    {conciergeOpen ? <FitConciergePanel garmentId={garmentId} fitScore={tryon.fitScore} onClose={closeConcierge} /> : null}
+    </>
   );
 }
