@@ -1,8 +1,10 @@
-﻿import logging
+import logging
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Request
+from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 
 from app.config import settings
 from app.db import close_pool, get_pool, init_pool
@@ -37,8 +39,8 @@ async def lifespan(_: FastAPI):
 
 app = FastAPI(
     title="DigitalFittingRoom API",
-    version="0.2.0",
-    description="FastAPI orchestration layer with a mocked Clothsy provider.",
+    version="0.3.0",
+    description="Job-oriented try-on orchestration. Mock provider mode is explicit.",
     lifespan=lifespan,
 )
 
@@ -47,9 +49,47 @@ app.add_middleware(
     allow_origins=settings.cors_origins,
     allow_credentials=False,
     allow_methods=["GET", "POST", "OPTIONS"],
-    allow_headers=["Content-Type", "Authorization"],
+    allow_headers=["Content-Type", "Authorization", "Idempotency-Key"],
 )
 app.include_router(router)
+
+
+@app.exception_handler(HTTPException)
+async def http_error_handler(_: Request, exc: HTTPException) -> JSONResponse:
+    detail = exc.detail
+    message = detail if isinstance(detail, str) else "Request failed"
+    code = {
+        400: "bad_request",
+        401: "unauthorized",
+        403: "forbidden",
+        404: "not_found",
+        409: "conflict",
+        422: "validation_error",
+        429: "rate_limited",
+        503: "service_unavailable",
+    }.get(exc.status_code, "http_error")
+    return JSONResponse(
+        status_code=exc.status_code,
+        content={"error": message, "code": code},
+        headers=exc.headers,
+    )
+
+
+@app.exception_handler(RequestValidationError)
+async def validation_error_handler(_: Request, exc: RequestValidationError) -> JSONResponse:
+    return JSONResponse(
+        status_code=422,
+        content={"error": "Request validation failed", "code": "validation_error"},
+    )
+
+
+@app.exception_handler(Exception)
+async def unexpected_error_handler(_: Request, exc: Exception) -> JSONResponse:
+    logger.exception("Unhandled request failure", exc_info=exc)
+    return JSONResponse(
+        status_code=500,
+        content={"error": "Internal server error", "code": "internal_error"},
+    )
 
 
 @app.get("/health", response_model=HealthResponse, tags=["operations"])

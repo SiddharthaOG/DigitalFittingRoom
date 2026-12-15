@@ -1,4 +1,4 @@
-﻿from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager
 
 from fastapi.testclient import TestClient
 
@@ -33,10 +33,11 @@ def test_ready_returns_service_unavailable_without_database(monkeypatch) -> None
         response = client.get("/ready")
 
     assert response.status_code == 503
-    assert response.json()["detail"] == {
-        "status": "degraded",
-        "db": "not_configured",
+    assert response.json() == {
+        "error": "Request failed",
+        "code": "service_unavailable",
     }
+
 
 def test_ready_returns_connected_when_probe_succeeds(monkeypatch) -> None:
     class FakeConnection:
