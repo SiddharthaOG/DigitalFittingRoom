@@ -38,15 +38,27 @@ export function Loader({ onComplete }: { onComplete: () => void }) {
 
   useEffect(() => {
     const number = numberRef.current;
-    if (!number) return;
+    const line = lineRef.current;
+    if (!number || !line) return;
+
     const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const renderProgress = () => {
+      const value = Math.min(100, Math.max(0, displayedProgress.current.value));
+      number.textContent = String(Math.floor(value)).padStart(2, "0");
+      gsap.set(line, { scaleX: value / 100 });
+    };
+
+    if (reducedMotion) {
+      displayedProgress.current.value = progress;
+      renderProgress();
+      return;
+    }
+
     const tween = gsap.to(displayedProgress.current, {
       value: progress,
-      duration: reducedMotion ? 0 : 0.55,
+      duration: 0.55,
       ease: "power2.out",
-      onUpdate: () => {
-        number.textContent = String(Math.min(100, Math.floor(displayedProgress.current.value))).padStart(2, "0");
-      },
+      onUpdate: renderProgress,
     });
     return () => { tween.kill(); };
   }, [progress]);
@@ -59,8 +71,9 @@ export function Loader({ onComplete }: { onComplete: () => void }) {
     const geometryDrift = geometryDriftRef.current;
     const ticker = tickerRef.current;
     if (!content || !number || !line || !geometry || !geometryDrift || !ticker) return;
+    gsap.set(line, { transformOrigin: "left center", opacity: 0.72 });
     if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
-      gsap.set(line, { scaleX: 1, opacity: 0.75 });
+      gsap.set(line, { opacity: 0.9 });
       return;
     }
 
@@ -81,9 +94,9 @@ export function Loader({ onComplete }: { onComplete: () => void }) {
       geometryY(y * -16);
     };
 
-    gsap.set(line, { transformOrigin: "center" });
-    const breathing = gsap.fromTo(line, { scaleX: 0.18, opacity: 0.35 }, {
-      scaleX: 1,
+    gsap.set(line, { transformOrigin: "left center" });
+    // Progress controls the hairline length; only its luminance breathes.
+    const breathing = gsap.to(line, {
       opacity: 1,
       duration: 1.35,
       repeat: -1,
@@ -132,7 +145,7 @@ export function Loader({ onComplete }: { onComplete: () => void }) {
           .to(content, { y: -36, opacity: 0, duration: 0.42, ease: "power2.in" }, 0)
           .fromTo(loader, { clipPath: LOADER_WAVE_START }, {
             clipPath: LOADER_WAVE_END,
-            duration: 0.9,
+            duration: 1.55,
             ease: "expo.inOut",
           }, 0);
       }
