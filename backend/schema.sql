@@ -17,3 +17,5 @@ CREATE TABLE IF NOT EXISTS tryon_results (
 
 CREATE INDEX IF NOT EXISTS idx_tryon_results_session_created
     ON tryon_results (session_id, created_at DESC, id DESC);
+
+ALTER TABLE tryon_results ADD COLUMN IF NOT EXISTS clothsy_tryon_id VARCHAR(255);

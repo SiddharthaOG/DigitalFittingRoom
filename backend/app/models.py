@@ -1,5 +1,4 @@
 from decimal import Decimal
-from typing import Literal
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field
@@ -20,8 +19,8 @@ class TryOnCreateRequest(BaseModel):
 
     session_id: UUID
     garment_id: str = Field(min_length=1, max_length=255)
-    garment_size: Literal["S", "M", "L"] = "M"
-    person_image_base64: str | None = Field(default=None, min_length=1, max_length=20_000_000)
+    garment_size: str | None = Field(default=None, pattern="^(S|M|L)$")
+    fit_measurements: dict[str, float] | None = None
 
 
 class TryOnCreateResponse(BaseModel):

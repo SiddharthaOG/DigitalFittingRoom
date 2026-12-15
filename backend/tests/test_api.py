@@ -67,10 +67,10 @@ class StatusConnection:
     async def fetchrow(self, query, *_args):
         self.calls += 1
         if self.calls == 1:
-            assert "UPDATE tryon_results" in query
-            return self.updated_row
-        assert "SELECT status, result_url, fit_score" in query
-        return self.latest_row
+            assert "SELECT id, clothsy_tryon_id" in query
+            return self.latest_row or self.updated_row
+        assert "UPDATE tryon_results" in query
+        return self.updated_row
 
 
 def test_health_contract_and_no_database_access(client, monkeypatch):
@@ -125,9 +125,7 @@ def test_create_tryon_returns_404_for_missing_session(client, monkeypatch):
         async def fetchval(self, _query, *_args):
             return False
 
-    monkeypatch.setattr(
-        routes, "get_pool", lambda: FakePool(MissingSessionConnection())
-    )
+    monkeypatch.setattr(routes, "get_pool", lambda: FakePool(MissingSessionConnection()))
     response = client.post(
         "/tryon",
         json={
@@ -141,7 +139,17 @@ def test_create_tryon_returns_404_for_missing_session(client, monkeypatch):
 def test_tryon_status_returns_processing_before_five_seconds(client, monkeypatch):
     row = {"status": "processing", "result_url": None, "fit_score": None}
     monkeypatch.setattr(
-        routes, "get_pool", lambda: FakePool(StatusConnection(latest_row=row))
+        routes,
+        "get_pool",
+        lambda: FakePool(
+            StatusConnection(
+                latest_row={
+                    "id": UUID("a3e8b8d5-c52a-4f24-8f5c-4b7a70f6e08d"),
+                    "clothsy_tryon_id": "mock-tryon-123",
+                    **row,
+                }
+            )
+        ),
     )
     response = client.get("/tryon/a3e8b8d5-c52a-4f24-8f5c-4b7a70f6e08d/status")
     assert response.status_code == 200
@@ -152,17 +160,27 @@ def test_tryon_status_returns_completed_result(client, monkeypatch):
     row = {
         "status": "done",
         "result_url": "https://mock.com/img.jpg",
-        "fit_score": 87.5,
+        "fit_score": 75.0,
     }
     monkeypatch.setattr(
-        routes, "get_pool", lambda: FakePool(StatusConnection(updated_row=row))
+        routes,
+        "get_pool",
+        lambda: FakePool(
+            StatusConnection(
+                latest_row={
+                    "id": UUID("a3e8b8d5-c52a-4f24-8f5c-4b7a70f6e08d"),
+                    "clothsy_tryon_id": "mock-tryon-123",
+                    **row,
+                }
+            )
+        ),
     )
     response = client.get("/tryon/a3e8b8d5-c52a-4f24-8f5c-4b7a70f6e08d/status")
     assert response.status_code == 200
     assert response.json() == {
         "status": "done",
         "result_url": "https://mock.com/img.jpg",
-        "fit_score": 87.5,
+        "fit_score": 75.0,
     }
 
 

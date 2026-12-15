@@ -1,38 +1,47 @@
-﻿import base64
-import struct
-
 import pytest
 
 from app.fit_scoring import calculate_fit_score
 
 
-def png_base64(width: int = 680, height: int = 1000) -> str:
-    header = b"\x89PNG\r\n\x1a\n" + b"\x00\x00\x00\x0dIHDR"
-    header += struct.pack(">II", width, height) + b"\x08\x02\x00\x00\x00"
-    return base64.b64encode(header).decode("ascii")
+def test_normal_fit_returns_structured_low_confidence_estimate():
+    result = calculate_fit_score({"chest": 2.0, "waist": 1.0, "hip": 3.0}, "M")
+    assert result["status"] == "estimated"
+    assert result["overall_score"] == 100
+    assert result["confidence"] == "low"
+    assert result["recommended_size"] == "M"
+    assert {zone["assessment"] for zone in result["zones"]} == {"comfortable"}
+    assert "not a validated fit prediction" in result["reason"]
 
 
-def test_calculate_fit_score_returns_bounded_numeric_score():
-    score = calculate_fit_score(png_base64(), "M")
-    assert isinstance(score, float)
-    assert 0.0 <= score <= 100.0
+def test_tight_zone_is_identified_without_inventing_size():
+    result = calculate_fit_score({"chest": -5.0, "waist": 1.0, "hip": 2.0}, "M")
+    assert result["status"] == "estimated"
+    assert result["overall_score"] < 100
+    assert result["recommended_size"] is None
+    assert result["zones"][0]["assessment"] == "tight"
 
 
-def test_calculate_fit_score_accepts_data_uri_and_normalizes_size():
-    score = calculate_fit_score("data:image/png;base64," + png_base64(), "m")
-    assert 0.0 <= score <= 100.0
+def test_loose_zone_is_identified_without_inventing_size():
+    result = calculate_fit_score({"chest": 2.0, "waist": 7.0, "hip": 2.0}, "M")
+    assert result["status"] == "estimated"
+    assert result["overall_score"] < 100
+    assert result["recommended_size"] is None
+    assert result["zones"][1]["assessment"] == "loose"
 
 
-def test_calculate_fit_score_rejects_invalid_base64():
-    with pytest.raises(ValueError, match="valid base64"):
-        calculate_fit_score("not-base64", "M")
+@pytest.mark.parametrize(
+    "measurements,size",
+    [(None, "M"), ({"chest": 1.0}, "M"), ({"chest": 1, "waist": 1}, None)],
+)
+def test_missing_measurements_return_insufficient_data(measurements, size):
+    result = calculate_fit_score(measurements, size)
+    assert result["status"] == "insufficient_data"
+    assert result["overall_score"] is None
+    assert result["confidence"] == "insufficient_data"
+    assert result["recommended_size"] is None
+    assert result["zones"] == []
 
 
-def test_calculate_fit_score_rejects_unsupported_size():
-    with pytest.raises(ValueError, match="Unsupported garment size"):
-        calculate_fit_score(png_base64(), "XXL")
-
-
-def test_calculate_fit_score_rejects_unsupported_image_format():
-    with pytest.raises(ValueError, match="Only PNG and JPEG"):
-        calculate_fit_score(base64.b64encode(b"GIF89a").decode(), "M")
+def test_unsupported_size_returns_insufficient_data():
+    result = calculate_fit_score({"chest": 1, "waist": 1, "hip": 1}, "XXL")
+    assert result["status"] == "insufficient_data"
