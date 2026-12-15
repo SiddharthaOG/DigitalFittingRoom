@@ -14,10 +14,10 @@ async def init_pool() -> asyncpg.Pool:
             raise RuntimeError("DATABASE_URL is not configured")
         _pool = await asyncpg.create_pool(
             dsn=settings.database_url,
-            min_size=1,
-            max_size=10,
+            min_size=settings.db_pool_min_size,
+            max_size=settings.db_pool_max_size,
             ssl="require",
-            command_timeout=10,
+            command_timeout=15,
         )
     return _pool
 
