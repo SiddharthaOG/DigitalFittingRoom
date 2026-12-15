@@ -38,3 +38,6 @@ uploads/
 # Build artifacts
 *.glb.tmp
 *.blend1
+
+# Git worktrees
+.worktrees/
