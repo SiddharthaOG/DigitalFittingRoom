@@ -8,6 +8,7 @@ from fastapi import APIRouter, HTTPException, status
 from app.clothsy import ClothsyClient
 from app.config import settings
 from app.db import get_pool
+from app.fit_scoring import calculate_fit_score
 from app.models import (
     SessionCreateRequest,
     SessionCreateResponse,
@@ -55,6 +56,9 @@ async def create_session(payload: SessionCreateRequest) -> SessionCreateResponse
     status_code=status.HTTP_202_ACCEPTED,
 )
 async def create_tryon(payload: TryOnCreateRequest) -> TryOnCreateResponse:
+    fit_result = calculate_fit_score(payload.fit_measurements, payload.garment_size)
+    fit_score = fit_result["overall_score"]
+
     pool = get_pool()
     async with pool.acquire() as connection:
         session_exists = await connection.fetchval(
@@ -79,12 +83,13 @@ async def create_tryon(payload: TryOnCreateRequest) -> TryOnCreateResponse:
 
         await connection.execute(
             """
-            INSERT INTO tryon_results (session_id, garment_id, clothsy_tryon_id, status)
-            VALUES ($1, $2, $3, 'processing')
+            INSERT INTO tryon_results (session_id, garment_id, clothsy_tryon_id, status, fit_score)
+            VALUES ($1, $2, $3, 'processing', $4)
             """,
             payload.session_id,
             payload.garment_id,
             provider_tryon_id,
+            fit_score,
         )
     return TryOnCreateResponse()
 
@@ -120,11 +125,11 @@ async def get_tryon_status(session_id: str) -> TryOnStatusResponse:
                 row = (
                     await connection.fetchrow(
                         """
-                    UPDATE tryon_results
-                    SET status = 'done', result_url = 'https://mock.com/img.jpg', fit_score = 87.5
-                    WHERE id = $1 AND created_at <= NOW() - INTERVAL '5 seconds'
-                    RETURNING status, result_url, fit_score
-                    """,
+                        UPDATE tryon_results
+                        SET status = 'done', result_url = 'https://mock.com/img.jpg'
+                        WHERE id = $1 AND created_at <= NOW() - INTERVAL '5 seconds'
+                        RETURNING status, result_url, fit_score
+                        """,
                         row["id"],
                     )
                     or row
@@ -148,7 +153,7 @@ async def get_tryon_status(session_id: str) -> TryOnStatusResponse:
                 row = {
                     "status": provider_status.get("status") or "processing",
                     "result_url": None,
-                    "fit_score": None,
+                    "fit_score": row["fit_score"],
                 }
 
     return TryOnStatusResponse(

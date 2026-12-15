@@ -160,7 +160,7 @@ def test_tryon_status_returns_completed_result(client, monkeypatch):
     row = {
         "status": "done",
         "result_url": "https://mock.com/img.jpg",
-        "fit_score": 87.5,
+        "fit_score": 75.0,
     }
     monkeypatch.setattr(
         routes,
@@ -180,7 +180,7 @@ def test_tryon_status_returns_completed_result(client, monkeypatch):
     assert response.json() == {
         "status": "done",
         "result_url": "https://mock.com/img.jpg",
-        "fit_score": 87.5,
+        "fit_score": 75.0,
     }
 
 
