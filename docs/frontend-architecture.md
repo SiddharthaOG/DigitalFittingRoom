@@ -6,7 +6,7 @@
 ## 3D canvas and View layout
 `GarmentView` owns the one persistent R3F Canvas behind DOM. Two Drei `View` instances track the Act I garment and Act II human DOM viewports; one `View.Port` renders them. DOM controls and accessible text remain HTML.
 
-The active renderer is `MorphSystem`: its garment variant renders the solid GLB plus the shared 50k-point particle morph; its human variant renders the body-target particle surface. `SolidGarment` consumes the same morph progress uniform so the solid surface dissolves in sync.
+The active renderer is `MorphSystem`: the garment and human `View`s each have a 50k-point variant (100k points total) and both consume the same morph progress source. The garment variant also renders the solid GLB; `SolidGarment` consumes the same progress so the solid surface dissolves in sync. Current measured geometry is 18,728 triangles for `garment.glb` and 19,602 for `body.glb`; keep each under 25k without a profiled exception.
 
 Legacy files `FittingRoomCanvas`, `GarmentHumanMorph` and `GarmentModel` are not imported by the current `App` tree. They contain an older event-driven scene/camera implementation. Do not extend them or assume their `dfr:story-progress` event is wired into the active page.
 
