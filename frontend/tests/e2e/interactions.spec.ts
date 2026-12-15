@@ -31,9 +31,10 @@ test("custom cursor follows pointer on fine-pointer devices and navbar remains f
   await expect(nav).toHaveCSS("position", "fixed");
   if (testInfo.project.name === "chromium-desktop") {
     const cursor = page.locator(".custom-cursor");
+    const before = await cursor.evaluate(el => getComputedStyle(el).transform);
     await page.mouse.move(420, 310);
     await expect.poll(() => cursor.evaluate(el => getComputedStyle(el).transform))
-      .not.toBe("none");
+      .not.toBe(before);
     await page.evaluate(() => window.scrollTo({ top: 700, behavior: "instant" }));
     await expect.poll(() => nav.evaluate(el => Math.round(el.getBoundingClientRect().top)))
       .toBe(0);
