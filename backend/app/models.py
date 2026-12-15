@@ -60,7 +60,25 @@ class GarmentResponse(BaseModel):
     title: str
     image_url: str | None = None
     sizes: list[str] = Field(default_factory=list)
+    style_tag: str | None = None
 
 
 class HealthResponse(BaseModel):
     status: str = "ok"
+
+
+class LegacySessionCreateRequest(BaseModel):
+    """Compatibility request for the frontend deployed before B1."""
+    model_config = ConfigDict(str_strip_whitespace=True)
+
+    person_image_base64: str = Field(min_length=1, max_length=20_000_000)
+    consent: bool | None = None
+
+
+class LegacyTryOnCreateRequest(BaseModel):
+    """Compatibility request for the frontend deployed before B1."""
+    model_config = ConfigDict(str_strip_whitespace=True)
+
+    session_id: UUID
+    garment_id: str = Field(min_length=1, max_length=255)
+    consent: bool | None = None

@@ -25,6 +25,7 @@ CREATE TABLE IF NOT EXISTS garments (
     title VARCHAR(255) NOT NULL CHECK (length(trim(title)) > 0),
     image_url TEXT,
     provider_image_id VARCHAR(255),
+    style_tag TEXT,
     size_chart JSONB NOT NULL DEFAULT '{}'::jsonb,
     sizes TEXT[] NOT NULL DEFAULT '{}',
     active BOOLEAN NOT NULL DEFAULT TRUE,

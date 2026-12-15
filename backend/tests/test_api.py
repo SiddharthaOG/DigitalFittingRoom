@@ -37,6 +37,7 @@ class MemoryConnection:
                 "image_url": "https://cdn.example/shirt.jpg",
                 "provider_image_id": "clothsy-shirt-1",
                 "sizes": ["S", "M", "L"],
+                "style_tag": "everyday",
             }
         }
         self.jobs = {}
@@ -48,20 +49,36 @@ class MemoryConnection:
             expires_at = datetime.now(UTC) + timedelta(hours=24)
             self.sessions[session_id] = {
                 "person_image_id": args[0],
-                "consent": True,
+                "consent": args[1] if len(args) > 1 else True,
                 "expires_at": expires_at,
             }
             return {"id": session_id, "expires_at": expires_at}
 
         if "SELECT person_image_id" in query and "FROM sessions" in query:
             session = self.sessions.get(args[0])
-            if session and session["consent"] and session["expires_at"] > datetime.now(UTC):
+            legacy_mock_allowed = len(args) > 1 and args[1] is True
+            if (
+                session
+                and (session["consent"] or legacy_mock_allowed)
+                and session["expires_at"] > datetime.now(UTC)
+            ):
                 return {"person_image_id": session["person_image_id"]}
             return None
 
         if "SELECT provider_image_id" in query and "FROM garments" in query:
             garment = self.garments.get(args[0])
             return {"provider_image_id": garment["provider_image_id"]} if garment else None
+
+        if "SELECT title" in query and "FROM garments" in query:
+            garment = self.garments.get(args[0])
+            return {"title": garment["title"]} if garment else None
+
+        if "SELECT status, result_url FROM tryon_results" in query:
+            jobs = [job for job in self.jobs.values() if job["session_id"] == args[0]]
+            if not jobs:
+                return None
+            latest = max(jobs, key=lambda job: job["created_at"])
+            return {"status": latest["status"], "result_url": latest["result_url"]}
 
         if "SELECT id, request_fingerprint" in query:
             job_id = self.idempotency.get(args[0])
@@ -103,6 +120,18 @@ class MemoryConnection:
             return None
 
         raise AssertionError(f"Unexpected SQL: {query}")
+
+    async def execute(self, query, *args):
+        if "INSERT INTO tryon_results" not in query:
+            raise AssertionError(f"Unexpected execute SQL: {query}")
+        session_id, garment_id, title, provider_id, idem, fingerprint = args
+        job_id = uuid4()
+        self.jobs[job_id] = {
+            "id": job_id, "session_id": session_id, "garment_id": garment_id,
+            "garment_title": title, "provider_tryon_id": provider_id,
+            "idempotency_key": idem, "request_fingerprint": fingerprint,
+            "status": "processing", "result_url": None, "created_at": datetime.now(UTC),
+        }
 
     async def fetch(self, query, *_args):
         assert "FROM garments" in query
@@ -266,3 +295,46 @@ def test_tryon_requires_explicit_consent(client):
     )
     assert response.status_code == 422
     assert response.json()["code"] == "validation_error"
+
+
+def test_legacy_routes_preserve_old_shapes_without_fake_fit_score(client):
+    test_client, connection = client
+    session_response = test_client.post(
+        "/session", json={"person_image_base64": "ZmFrZQ=="}
+    )
+    assert session_response.status_code == 201
+    assert set(session_response.json()) == {"session_id"}
+    session_id = session_response.json()["session_id"]
+    assert connection.sessions[next(iter(connection.sessions))]["consent"] is False
+
+    tryon_response = test_client.post(
+        "/tryon", json={"session_id": session_id, "garment_id": "shirt-blue"}
+    )
+    assert tryon_response.status_code == 202
+    assert tryon_response.json() == {"status": "processing"}
+
+    status_response = test_client.get(f"/tryon/{session_id}/status")
+    assert status_response.status_code == 200
+    assert status_response.json()["status"] == "processing"
+    assert status_response.json()["fit_score"] is None
+
+
+def test_legacy_session_requires_consent_when_real_mode_is_enabled(client, monkeypatch):
+    test_client, _ = client
+    monkeypatch.setattr(routes.settings, "use_mock_clothsy", False)
+    response = test_client.post(
+        "/session", json={"person_image_base64": "ZmFrZQ=="}
+    )
+    assert response.status_code == 503
+    assert response.json()["code"] == "service_unavailable"
+
+
+def test_legacy_tryon_is_disabled_in_real_mode(client, monkeypatch):
+    test_client, _ = client
+    monkeypatch.setattr(routes.settings, "use_mock_clothsy", False)
+    response = test_client.post(
+        "/tryon",
+        json={"session_id": str(uuid4()), "garment_id": "shirt-blue", "consent": True},
+    )
+    assert response.status_code == 503
+    assert response.json()["code"] == "service_unavailable"

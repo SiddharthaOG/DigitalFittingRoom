@@ -7,10 +7,13 @@ from uuid import UUID, uuid4
 
 from fastapi import APIRouter, Header, HTTPException, status
 
+from app.config import settings
 from app.db import get_pool
 from app.models import (
     FitAssessment,
     GarmentResponse,
+    LegacySessionCreateRequest,
+    LegacyTryOnCreateRequest,
     SessionCreateRequest,
     SessionCreateResponse,
     TryOnCreateRequest,
@@ -58,7 +61,7 @@ async def list_garments() -> list[GarmentResponse]:
     async with get_pool().acquire() as connection:
         rows = await connection.fetch(
             """
-            SELECT garment_id, title, image_url, sizes
+            SELECT garment_id, title, image_url, sizes, style_tag
             FROM garments
             WHERE active = TRUE
             ORDER BY display_order, title, garment_id
@@ -70,6 +73,7 @@ async def list_garments() -> list[GarmentResponse]:
             title=row["title"],
             image_url=row["image_url"],
             sizes=row["sizes"] or [],
+            style_tag=row["style_tag"],
         )
         for row in rows
     ]
@@ -247,3 +251,132 @@ async def get_tryon(tryon_id: UUID) -> TryOnStatusResponse:
         poll_total_ms=row["poll_total_ms"],
         end_to_end_ms=row["end_to_end_ms"],
     )
+
+
+# Deprecated compatibility routes for the currently deployed frontend.
+# Migrate callers to /sessions, /tryons, and /tryons/{tryon_id}.
+
+
+@router.post(
+    "/session",
+    deprecated=True,
+    status_code=status.HTTP_201_CREATED,
+)
+async def legacy_create_session(payload: LegacySessionCreateRequest) -> dict[str, UUID]:
+    """Legacy route kept for the currently deployed frontend; migrate to
+    /sessions, /tryons, /tryons/{tryon_id}.
+    """
+    if not settings.use_mock_clothsy:
+        raise HTTPException(status_code=503, detail="Legacy route disabled in real mode")
+    if payload.consent is False:
+        raise HTTPException(status_code=403, detail="Explicit consent is required")
+    consent = payload.consent is True
+    if payload.consent is None:
+        logger.warning("Legacy POST /session called without consent; recording consent=false")
+    image_id = f"mock-image-{uuid4().hex}"
+    async with get_pool().acquire() as connection:
+        row = await connection.fetchrow(
+            """
+            INSERT INTO sessions (person_image_id, consent, expires_at)
+            VALUES ($1, $2, NOW() + INTERVAL '24 hours')
+            RETURNING id
+            """,
+            image_id,
+            consent,
+        )
+    return {"session_id": row["id"]}
+
+
+@router.post("/tryon", deprecated=True, status_code=status.HTTP_202_ACCEPTED)
+async def legacy_create_tryon(payload: LegacyTryOnCreateRequest) -> dict[str, str]:
+    """Legacy route kept for the currently deployed frontend; migrate to
+    /sessions, /tryons, /tryons/{tryon_id}.
+    """
+    if not settings.use_mock_clothsy:
+        raise HTTPException(status_code=503, detail="Legacy route disabled in real mode")
+    # Missing consent is tolerated only for the old mock-only browser flow. It is
+    # never accepted in real mode, and explicit false is always rejected.
+    if payload.consent is False:
+        raise HTTPException(status_code=403, detail="Explicit consent is required")
+    legacy_mock_consent = payload.consent is None and settings.use_mock_clothsy
+    async with get_pool().acquire() as connection:
+        session = await connection.fetchrow(
+            """
+            SELECT person_image_id FROM sessions
+            WHERE id = $1 AND expires_at > NOW()
+              AND (consent = TRUE OR ($2::boolean AND consent = FALSE))
+            """,
+            payload.session_id,
+            legacy_mock_consent,
+        )
+        if session is None:
+            raise HTTPException(status_code=404, detail="Session not found or expired")
+        garment = await connection.fetchrow(
+            """
+            SELECT title FROM garments
+            WHERE garment_id = $1 AND active = TRUE
+            """,
+            payload.garment_id,
+        )
+        if garment is None:
+            raise HTTPException(status_code=404, detail="Garment not found")
+        job_idempotency_key = f"legacy-{uuid4().hex}"
+        fingerprint = hashlib.sha256(
+            f"{payload.session_id}:{payload.garment_id}:{job_idempotency_key}".encode("utf-8")
+        ).hexdigest()
+        await connection.execute(
+            """
+            INSERT INTO tryon_results (
+                session_id, garment_id, garment_title, provider_tryon_id,
+                idempotency_key, request_fingerprint, status
+            )
+            VALUES ($1, $2, $3, $4, $5, $6, 'processing')
+            """,
+            payload.session_id,
+            payload.garment_id,
+            garment["title"],
+            f"mock-tryon-{uuid4().hex}",
+            job_idempotency_key,
+            fingerprint,
+        )
+    return {"status": "processing"}
+
+
+@router.get(
+    "/tryon/{session_id}/status",
+    deprecated=True,
+    response_model_exclude_none=False,
+)
+async def legacy_get_tryon_status(session_id: UUID) -> dict[str, object]:
+    """Legacy route kept for the currently deployed frontend; migrate to
+    /sessions, /tryons, /tryons/{tryon_id}.
+    """
+    async with get_pool().acquire() as connection:
+        row = await connection.fetchrow(
+            """
+            UPDATE tryon_results
+            SET status = 'done', result_url = 'https://mock.com/img.jpg', completed_at = NOW()
+            WHERE id = (
+                SELECT id FROM tryon_results
+                WHERE session_id = $1
+                ORDER BY created_at DESC, id DESC LIMIT 1
+            )
+              AND status = 'processing'
+              AND created_at <= NOW() - INTERVAL '5 seconds'
+            RETURNING status, result_url
+            """,
+            session_id,
+        )
+        if row is None:
+            row = await connection.fetchrow(
+                """
+                SELECT status, result_url FROM tryon_results
+                WHERE session_id = $1
+                ORDER BY created_at DESC, id DESC LIMIT 1
+                """,
+                session_id,
+            )
+    if row is None:
+        raise HTTPException(status_code=404, detail="Try-on not found")
+    # The old response shape is preserved, but fabricated fit precision is not.
+    return {"status": row["status"], "result_url": row["result_url"], "fit_score": None}

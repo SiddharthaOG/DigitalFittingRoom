@@ -28,6 +28,7 @@ CREATE TABLE IF NOT EXISTS garments (
     title VARCHAR(255) NOT NULL,
     image_url TEXT,
     provider_image_id VARCHAR(255),
+    style_tag TEXT,
     size_chart JSONB NOT NULL DEFAULT '{}'::jsonb,
     sizes TEXT[] NOT NULL DEFAULT '{}',
     active BOOLEAN NOT NULL DEFAULT TRUE,
@@ -36,6 +37,8 @@ CREATE TABLE IF NOT EXISTS garments (
     updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     CONSTRAINT garments_title_nonempty CHECK (length(trim(title)) > 0)
 );
+
+ALTER TABLE garments ADD COLUMN IF NOT EXISTS style_tag TEXT;
 
 ALTER TABLE tryon_results
     ADD COLUMN IF NOT EXISTS garment_title VARCHAR(255),
