@@ -1,12 +1,11 @@
 import { useEffect, useMemo, useRef } from "react";
 import { useFrame } from "@react-three/fiber";
-import gsap from "gsap";
 import * as THREE from "three";
 import { solidDissolveNoise } from "../shaders/morphShaders";
 
 type SolidGarmentProps = {
   model: THREE.Group;
-  color: string;
+  color: THREE.Color;
   progress: THREE.IUniform<number>;
   mouse: THREE.IUniform<THREE.Vector2>;
   reducedMotion: boolean;
@@ -15,7 +14,6 @@ type SolidGarmentProps = {
 export function SolidGarment({ model, color, progress, mouse, reducedMotion }: SolidGarmentProps) {
   const tilt = useRef<THREE.Group>(null);
   const spinner = useRef<THREE.Group>(null);
-  const initialColor = useRef(color);
 
   const materials = useMemo(() => {
     const created: THREE.MeshStandardMaterial[] = [];
@@ -28,8 +26,8 @@ export function SolidGarment({ model, color, progress, mouse, reducedMotion }: S
           ? source.clone()
           : new THREE.MeshStandardMaterial();
 
-        material.color.set(initialColor.current);
-        material.emissive.set(initialColor.current);
+        material.color.copy(color);
+        material.emissive.copy(color);
         material.emissiveIntensity = 0.035;
         material.map = null;
         material.roughness = 0.86;
@@ -75,16 +73,7 @@ export function SolidGarment({ model, color, progress, mouse, reducedMotion }: S
     });
 
     return created;
-  }, [model, progress]);
-
-  useEffect(() => {
-    const target = new THREE.Color(color);
-    const tweens = materials.flatMap((material) => [
-      gsap.to(material.color, { r: target.r, g: target.g, b: target.b, duration: 0.75, ease: "power2.out", overwrite: true }),
-      gsap.to(material.emissive, { r: target.r, g: target.g, b: target.b, duration: 0.75, ease: "power2.out", overwrite: true }),
-    ]);
-    return () => tweens.forEach((tween) => tween.kill());
-  }, [color, materials]);
+  }, [color, model, progress]);
 
   useEffect(() => () => {
     materials.forEach((material) => material.dispose());
@@ -102,6 +91,8 @@ export function SolidGarment({ model, color, progress, mouse, reducedMotion }: S
     }
 
     materials.forEach((material) => {
+      material.color.copy(color);
+      material.emissive.copy(color);
       const transparent = value > 0.001;
       if (material.transparent !== transparent) {
         material.transparent = transparent;
