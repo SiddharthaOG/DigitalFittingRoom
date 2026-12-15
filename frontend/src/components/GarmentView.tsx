@@ -4,6 +4,7 @@ import { Html, PerspectiveCamera, View } from "@react-three/drei";
 import gsap from "gsap";
 import * as THREE from "three";
 import { MorphSystem } from "./MorphSystem";
+import { SWATCHES } from "../lib/palette";
 
 type GarmentViewProps = {
   heroViewportRef: RefObject<HTMLDivElement | null>;
@@ -41,13 +42,13 @@ export function GarmentView({ heroViewportRef, bodyViewportRef, color, reducedMo
     const value = new THREE.Color(initialColor.current);
     return {
       value,
-      rim: value.clone().lerp(new THREE.Color("#F4C9A8"), 0.65),
+      rim: value.clone().lerp(new THREE.Color(SWATCHES[0].color), 0.65),
     };
   }, []);
 
   useEffect(() => {
     const target = new THREE.Color(color);
-    const rim = target.clone().lerp(new THREE.Color("#F4C9A8"), 0.65);
+    const rim = target.clone().lerp(new THREE.Color(SWATCHES[0].color), 0.65);
     const timeline = gsap.timeline()
       .to(colorState.value, {
         r: target.r,
@@ -80,19 +81,19 @@ export function GarmentView({ heroViewportRef, bodyViewportRef, color, reducedMo
       >
         <View track={heroViewportRef as RefObject<HTMLElement>} frames={Infinity}>
           <PerspectiveCamera makeDefault position={[0, 0, 5]} fov={35} />
-          <ambientLight intensity={0.58} color="#fff3e4" />
-          <hemisphereLight args={["#fff8ef", "#5d4a3e", 0.62]} />
+          <ambientLight intensity={0.58} color={SWATCHES[0].color} />
+          <hemisphereLight args={[SWATCHES[0].color, SWATCHES[2].color, 0.62]} />
           <directionalLight
             position={[4, 5, 5]}
             intensity={2.15}
-            color="#fff8ef"
+            color={SWATCHES[0].color}
             castShadow
             shadow-mapSize-width={1024}
             shadow-mapSize-height={1024}
             shadow-bias={-0.0002}
             shadow-normalBias={0.025}
           />
-          <spotLight position={[-4, 3, -4]} intensity={2.7} color="#d4a373" />
+          <spotLight position={[-4, 3, -4]} intensity={2.7} color={SWATCHES[1].color} />
           <ModelErrorBoundary label="OBJECT STUDY — 001">
             <Suspense fallback={null}>
               <MorphSystem color={colorState.value} rimColor={colorState.rim} viewportRef={heroViewportRef} variant="garment" reducedMotion={reducedMotion} />
