@@ -1,6 +1,8 @@
 import { useEffect, useRef } from "react";
 import { useGLTF, useProgress } from "@react-three/drei";
 import gsap from "gsap";
+import { KineticTextRing } from "./KineticTextRing";
+import { ScrambleText } from "./ScrambleText";
 
 useGLTF.preload("/models/garment.glb");
 useGLTF.preload("/models/body.glb");
@@ -152,7 +154,7 @@ export function Loader({ onComplete }: { onComplete: () => void }) {
       style={{ clipPath: LOADER_WAVE_START }}
     >
       <aside className="monument-loader__sidebar" aria-hidden="true">
-        <strong>AXIAL</strong>
+        <strong><ScrambleText text="AXIAL" auto /></strong>
         <span>DFR / 001</span>
         <small>FIT · FORM · FEELING</small>
       </aside>
@@ -172,20 +174,21 @@ export function Loader({ onComplete }: { onComplete: () => void }) {
           </div>
         </div>
 
-        <span className="monument-loader__corner monument-loader__corner--top">AXIAL TECHNOLOGIES / DIGITAL FITTING ROOM</span>
+        <span className="monument-loader__corner monument-loader__corner--top"><ScrambleText text="AXIAL TECHNOLOGIES / DIGITAL FITTING ROOM" auto /></span>
         <div className="monument-loader__content" ref={contentRef}>
-          <span className="monument-loader__label">AN EXPERIMENT IN FIT, FORM &amp; FEELING</span>
+          <span className="monument-loader__label"><ScrambleText text="AN EXPERIMENT IN FIT, FORM & FEELING" auto /></span>
           <strong ref={numberRef} className="monument-loader__counter" aria-hidden="true">00</strong>
+          <div className="monument-loader__ring"><KineticTextRing /></div>
           <div className="monument-loader__ticker" aria-label={TICKER_LABELS.join(", ")}>
             <div className="monument-loader__ticker-track" ref={tickerRef} aria-hidden="true">
               {[...TICKER_LABELS, TICKER_LABELS[0]].map((label, index) => (
-                <span key={`${label}-${index}`}>{label}</span>
+                <span key={`${label}-${index}`}><ScrambleText text={label} auto={index === 0} /></span>
               ))}
             </div>
           </div>
           <span ref={lineRef} className="monument-loader__line" aria-hidden="true" />
         </div>
-        <span className="monument-loader__corner monument-loader__corner--bottom">AXIAL TECHNOLOGIES <span>©</span> HACKWITHFASHION 2026</span>
+        <span className="monument-loader__corner monument-loader__corner--bottom"><ScrambleText text="AXIAL TECHNOLOGIES © HACKWITHFASHION 2026" auto /></span>
         <span className="monument-loader__edition" aria-hidden="true">OBJECT / BODY / FIT</span>
       </div>
     </div>

@@ -3,6 +3,7 @@ import gsap from "gsap";
 import { SOCIAL_LINKS } from "../config/social";
 import { useReducedMotion } from "../hooks/useReducedMotion";
 import { acquireScrollLock } from "../lib/scrollLock";
+import { ScrambleText } from "./ScrambleText";
 
 const PANEL_OPEN = "polygon(0% 0%, 100% 0%, 100% 100%, 0% 100%)";
 const PANEL_CLOSED_LEFT = "polygon(0% 0%, 0% 0%, 0% 100%, 0% 100%)";
@@ -152,7 +153,7 @@ export function IndexMenuOverlay({ onClose }: { onClose: () => void }) {
   return (
     <div ref={overlayRef} className="index-menu" role="dialog" aria-modal="true" aria-label="Digital Fitting Room index">
       <aside ref={sidebarRef} className="index-menu__sidebar">
-        <strong>AXIAL</strong>
+        <strong><ScrambleText text="AXIAL" auto /></strong>
         <button
           ref={closeButtonRef}
           type="button"
@@ -181,9 +182,9 @@ export function IndexMenuOverlay({ onClose }: { onClose: () => void }) {
           </div>
         </div>
 
-        <header className="index-menu__header">
-          <span>DIGITAL FITTING ROOM / INDEX</span>
-          <span>AXIAL TECHNOLOGIES</span>
+        <header className="index-menu__header" data-scramble-trigger>
+          <span><ScrambleText text="DIGITAL FITTING ROOM / INDEX" auto /></span>
+          <span><ScrambleText text="AXIAL TECHNOLOGIES" auto /></span>
         </header>
 
         <nav className="index-menu__nav" aria-label="Index navigation">
@@ -217,7 +218,7 @@ export function IndexMenuOverlay({ onClose }: { onClose: () => void }) {
             <a key={link.label} href={link.href} target="_blank" rel="noopener noreferrer">{link.label}</a>
           ))}
         </div>
-        <span className="index-menu__micro">FORM / FABRIC / FEELING</span>
+        <span className="index-menu__micro"><ScrambleText text="FORM / FABRIC / FEELING" auto /></span>
       </div>
     </div>
   );

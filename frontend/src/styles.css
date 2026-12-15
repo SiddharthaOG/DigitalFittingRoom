@@ -16,6 +16,7 @@
   --serif: "Cormorant Garamond", Georgia, serif;
   --sans: "DM Sans", sans-serif;
   --display: "Space Grotesk", sans-serif;
+  --mono: "Geist Mono", "SFMono-Regular", Consolas, "Liberation Mono", monospace;
 }
 * { box-sizing: border-box; }
 html { scroll-behavior: auto; scroll-padding-top: 5rem; }
@@ -910,4 +911,30 @@ html.is-scroll-locked, html.is-scroll-locked body { overflow: hidden; }
   .index-menu__social { left: 1rem; bottom: 1.2rem; }
   .index-menu__social a { display: flex; align-items: center; min-height: 26px; }
   .index-menu__micro { right: 1rem; bottom: 1.3rem; font-size: .36rem; }
+}
+
+/* Technical micro-type and one restrained kinetic accent. */
+.scramble-label { font-family: var(--mono); font-style: normal; }
+.monument-loader__ring {
+  position: absolute;
+  top: 9%;
+  right: 8%;
+  width: clamp(86px, 9vw, 124px);
+  aspect-ratio: 1;
+  pointer-events: none;
+}
+.kinetic-ring { position: relative; display: grid; place-items: center; width: 100%; height: 100%; color: var(--accent); opacity: .76; }
+.kinetic-ring::before {
+  position: absolute;
+  inset: 12%;
+  border: 1px solid color-mix(in srgb, var(--accent) 30%, transparent);
+  border-radius: 50%;
+  content: "";
+}
+.kinetic-ring svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; will-change: transform; }
+.kinetic-ring text { fill: currentColor; font: 500 7px var(--mono); letter-spacing: .65px; }
+.kinetic-ring > span { font: 650 .52rem var(--mono); letter-spacing: .08em; }
+@media (max-width: 700px) {
+  .monument-loader__ring { top: 5%; right: 3%; width: 82px; }
+  .kinetic-ring text { font-size: 6.6px; }
 }
