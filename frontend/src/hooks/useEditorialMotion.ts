@@ -1,0 +1,161 @@
+import { useEffect, useRef, type RefObject } from "react";
+import Lenis from "lenis";
+import gsap from "gsap";
+import { ScrollTrigger } from "gsap/ScrollTrigger";
+import { SplitText } from "gsap/SplitText";
+import { resetScrollStore, setMorphProgress } from "../lib/scrollStore";
+
+gsap.registerPlugin(ScrollTrigger, SplitText);
+
+type MotionRefs = {
+  root: RefObject<HTMLElement | null>;
+  heroViewport: RefObject<HTMLDivElement | null>;
+  bodyViewport: RefObject<HTMLDivElement | null>;
+};
+
+export function useEditorialMotion({ root, heroViewport, bodyViewport }: MotionRefs, loaderVisible: boolean, reducedMotion: boolean) {
+  const lenisRef = useRef<Lenis | null>(null);
+
+  useEffect(() => {
+    const lenis = reducedMotion ? null : new Lenis({
+      lerp: 0.085,
+      smoothWheel: true,
+      syncTouch: false,
+      wheelMultiplier: 0.9,
+      anchors: true,
+    });
+    lenisRef.current = lenis;
+    const tick = lenis ? (time: number) => lenis.raf(time * 1000) : null;
+
+    const readLagSmoothing = gsap.ticker.lagSmoothing as unknown as () => number;
+    const previousLagSmoothing = readLagSmoothing.call(gsap.ticker);
+    if (lenis && tick) {
+      lenis.on("scroll", ScrollTrigger.update);
+      gsap.ticker.add(tick);
+      gsap.ticker.lagSmoothing(0);
+    }
+
+    const hero = heroViewport.current;
+    const body = bodyViewport.current;
+    const morphTrigger = hero && body ? ScrollTrigger.create({
+      trigger: hero,
+      endTrigger: body,
+      start: "bottom 68%",
+      end: "top 32%",
+      scrub: reducedMotion ? false : 0.2,
+      onUpdate: (self) => setMorphProgress(self.progress, self.getVelocity()),
+      onRefresh: (self) => setMorphProgress(self.progress, 0),
+    }) : null;
+
+    const refresh = () => ScrollTrigger.refresh();
+    document.fonts.ready.then(refresh).catch(() => undefined);
+    window.addEventListener("load", refresh, { once: true });
+
+    return () => {
+      window.removeEventListener("load", refresh);
+      morphTrigger?.kill();
+      if (tick) gsap.ticker.remove(tick);
+      gsap.ticker.lagSmoothing(previousLagSmoothing);
+      lenis?.destroy();
+      lenisRef.current = null;
+      resetScrollStore();
+    };
+  }, [bodyViewport, heroViewport, reducedMotion]);
+
+  useEffect(() => {
+    if (!root.current) return;
+    if (loaderVisible) {
+      document.documentElement.classList.add("is-loading");
+      lenisRef.current?.stop();
+    } else {
+      document.documentElement.classList.remove("is-loading");
+      lenisRef.current?.start();
+      ScrollTrigger.refresh();
+    }
+    return () => document.documentElement.classList.remove("is-loading");
+  }, [loaderVisible, root]);
+
+  useEffect(() => {
+    const scope = root.current;
+    if (!scope || loaderVisible || reducedMotion) return;
+
+    const splits: SplitText[] = [];
+    const context = gsap.context(() => {
+      gsap.utils.toArray<HTMLElement>("[data-reveal]").forEach((element) => {
+        const split = new SplitText(element, { type: "lines", linesClass: "split-line", mask: "lines" });
+        splits.push(split);
+        gsap.fromTo(split.lines, { yPercent: 112, opacity: 0.15 }, {
+          yPercent: 0,
+          opacity: 1,
+          duration: 1.15,
+          ease: "expo.out",
+          scrollTrigger: { trigger: element, start: "top 90%", once: true },
+        });
+      });
+
+      gsap.utils.toArray<HTMLElement>("[data-fade]").forEach((element) => {
+        gsap.fromTo(element, { y: 24, opacity: 0 }, {
+          y: 0,
+          opacity: 1,
+          duration: 1,
+          ease: "power4.out",
+          scrollTrigger: { trigger: element, start: "top 92%", once: true },
+        });
+      });
+
+      gsap.utils.toArray<HTMLElement>("[data-frame-reveal]").forEach((element) => {
+        gsap.fromTo(element, { y: 36, scale: 0.975, opacity: 0 }, {
+          y: 0,
+          scale: 1,
+          opacity: 1,
+          duration: 1.25,
+          ease: "expo.out",
+          clearProps: "transform,opacity",
+          scrollTrigger: { trigger: element, start: "top 88%", once: true },
+        });
+      });
+
+      const cards = gsap.utils.toArray<HTMLElement>("[data-card-reveal]");
+      if (cards.length) {
+        gsap.fromTo(cards, { y: 54, opacity: 0 }, {
+          y: 0,
+          opacity: 1,
+          duration: 1,
+          stagger: 0.13,
+          ease: "expo.out",
+          scrollTrigger: { trigger: ".process-grid", start: "top 84%", once: true },
+        });
+      }
+    }, scope);
+
+    const refresh = () => ScrollTrigger.refresh();
+    document.fonts.ready.then(refresh).catch(() => undefined);
+    return () => {
+      context.revert();
+      splits.forEach((split) => split.revert());
+    };
+  }, [loaderVisible, reducedMotion, root]);
+
+  useEffect(() => {
+    if (reducedMotion || !window.matchMedia("(pointer: fine)").matches) return;
+    const targets = Array.from(document.querySelectorAll<HTMLElement>("[data-magnetic]"));
+    const cleanups = targets.map((element) => {
+      const moveX = gsap.quickTo(element, "x", { duration: 0.45, ease: "power3.out" });
+      const moveY = gsap.quickTo(element, "y", { duration: 0.45, ease: "power3.out" });
+      const move = (event: PointerEvent) => {
+        const bounds = element.getBoundingClientRect();
+        moveX((event.clientX - bounds.left - bounds.width / 2) * 0.1);
+        moveY((event.clientY - bounds.top - bounds.height / 2) * 0.1);
+      };
+      const reset = () => { moveX(0); moveY(0); };
+      element.addEventListener("pointermove", move, { passive: true });
+      element.addEventListener("pointerleave", reset);
+      return () => {
+        element.removeEventListener("pointermove", move);
+        element.removeEventListener("pointerleave", reset);
+        gsap.killTweensOf(element);
+      };
+    });
+    return () => cleanups.forEach((cleanup) => cleanup());
+  }, [reducedMotion]);
+}

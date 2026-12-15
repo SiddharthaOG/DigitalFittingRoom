@@ -1,28 +1,64 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { Act2DigitalHuman } from "./components/Act2DigitalHuman";
+import { Act3FittingSpace } from "./components/Act3FittingSpace";
+import { ClosingFooter } from "./components/ClosingFooter";
 import { CustomCursor } from "./components/CustomCursor";
 import { GarmentView } from "./components/GarmentView";
-import { Hero } from "./components/Hero";
+import { HeroAct1 } from "./components/HeroAct1";
 import { Loader } from "./components/Loader";
+import { MarqueeStrip } from "./components/MarqueeStrip";
+import { Navbar } from "./components/Navbar";
+import { ProcessCards } from "./components/ProcessCards";
+import { useEditorialMotion } from "./hooks/useEditorialMotion";
+import { useReducedMotion } from "./hooks/useReducedMotion";
 import { useTryon } from "./hooks/useTryon";
+import { DEFAULT_GARMENT_COLOR } from "./lib/palette";
 
 export default function App() {
-  const viewportRef = useRef<HTMLDivElement>(null);
-  const [garmentColor, setGarmentColor] = useState("#3A3631");
+  const rootRef = useRef<HTMLElement>(null);
+  const heroViewportRef = useRef<HTMLDivElement>(null);
+  const bodyViewportRef = useRef<HTMLDivElement>(null);
+  const [selectedColor, setSelectedColor] = useState(DEFAULT_GARMENT_COLOR);
   const [loaderVisible, setLoaderVisible] = useState(true);
-  const { startTryon, ...tryon } = useTryon(() => setGarmentColor("#9B3A31"));
+  const [photo, setPhoto] = useState<File | null>(null);
+  const [previewUrl, setPreviewUrl] = useState<string | null>(null);
+  const reducedMotion = useReducedMotion();
+  const { startTryon, ...tryon } = useTryon("garment-001");
+
+  useEditorialMotion({ root: rootRef, heroViewport: heroViewportRef, bodyViewport: bodyViewportRef }, loaderVisible, reducedMotion);
+
+  useEffect(() => {
+    if (!photo) {
+      setPreviewUrl(null);
+      return;
+    }
+    const url = URL.createObjectURL(photo);
+    setPreviewUrl(url);
+    return () => URL.revokeObjectURL(url);
+  }, [photo]);
+
+  const selectPhoto = (file: File) => {
+    setPhoto(file);
+    void startTryon(file);
+  };
 
   return (
-    <main className="foundation-shell">
+    <main className="site-shell" ref={rootRef} id="top">
       {loaderVisible ? <Loader onComplete={() => setLoaderVisible(false)} /> : null}
       <CustomCursor />
-      <Hero
-        viewportRef={viewportRef}
-        activeColor={garmentColor}
-        onColorChange={setGarmentColor}
-        tryon={tryon}
-        onPhotoSelect={startTryon}
+      <GarmentView
+        heroViewportRef={heroViewportRef}
+        bodyViewportRef={bodyViewportRef}
+        color={selectedColor}
+        reducedMotion={reducedMotion}
       />
-      <GarmentView viewportRef={viewportRef} color={garmentColor} />
+      <Navbar />
+      <HeroAct1 viewportRef={heroViewportRef} activeColor={selectedColor} onColorChange={setSelectedColor} />
+      <MarqueeStrip />
+      <Act2DigitalHuman viewportRef={bodyViewportRef} />
+      <ProcessCards />
+      <Act3FittingSpace tryon={tryon} previewUrl={previewUrl} onPhotoSelect={selectPhoto} />
+      <ClosingFooter />
     </main>
   );
 }
