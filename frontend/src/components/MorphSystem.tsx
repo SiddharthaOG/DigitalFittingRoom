@@ -76,7 +76,7 @@ export function MorphSystem({ color, viewportRef, variant, reducedMotion }: Morp
     const target = new THREE.Color(color);
     const rim = target.clone().lerp(new THREE.Color("#F4C9A8"), 0.65);
     const tweens = [
-      gsap.to(uniforms.uColor.value, { r: target.r, g: target.g, b: target.b, duration: 0.75, ease: "power2.out", overwrite: true }),
+      gsap.to(uniforms.uColor.value, { r: target.r, g: target.g, b: target.b, duration: 0.75, ease: "power2.out", overwrite: true, onUpdate: () => { if (import.meta.env.DEV) document.documentElement.dataset.dfrParticleColor = uniforms.uColor.value.getHexString(); } }),
       gsap.to(uniforms.uRimColor.value, { r: rim.r, g: rim.g, b: rim.b, duration: 0.75, ease: "power2.out", overwrite: true }),
     ];
     return () => tweens.forEach((tween) => tween.kill());

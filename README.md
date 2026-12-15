@@ -78,3 +78,12 @@ Copy .env.example to .env and fill in local values. Never commit credentials.
 **Phase 0 - Foundation:** complete. Monorepo, CI, health endpoint, and environment templates are established.
 
 **Phase 1 - 3D Shell:** implementation complete on feat/phase-1-3d-shell. The branch contains the four-act scroll scene, responsive composition, reduced-motion fallback, and guarded placeholder API events. No live image upload, Clothsy calls, backend orchestration, or fit scoring is implemented in this phase.
+
+
+## Deployment environment map
+
+- **Production:** Render `digital-fitting-room-api` — deploys from `main` — https://digital-fitting-room-api.onrender.com
+- **Staging:** Render `digital-fitting-room-backend` — deploys from `develop` — https://digital-fitting-room-backend.onrender.com
+- **Frontend:** Vercel project `digital-fitting-room`; `VITE_API_BASE_URL` must match the intended environment. Production points to the production Render service above.
+
+Do not swap these Render URLs: the staging service is not the production API. See [backend architecture](docs/backend-architecture.md).

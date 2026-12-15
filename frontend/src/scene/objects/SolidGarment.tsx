@@ -80,7 +80,7 @@ export function SolidGarment({ model, color, progress, mouse, reducedMotion }: S
   useEffect(() => {
     const target = new THREE.Color(color);
     const tweens = materials.flatMap((material) => [
-      gsap.to(material.color, { r: target.r, g: target.g, b: target.b, duration: 0.75, ease: "power2.out", overwrite: true }),
+      gsap.to(material.color, { r: target.r, g: target.g, b: target.b, duration: 0.75, ease: "power2.out", overwrite: true, onUpdate: () => { if (import.meta.env.DEV) document.documentElement.dataset.dfrSolidGarmentColor = material.color.getHexString(); } }),
       gsap.to(material.emissive, { r: target.r, g: target.g, b: target.b, duration: 0.75, ease: "power2.out", overwrite: true }),
     ]);
     return () => tweens.forEach((tween) => tween.kill());

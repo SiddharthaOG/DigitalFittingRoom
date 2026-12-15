@@ -41,3 +41,7 @@ uploads/
 
 # Git worktrees
 .worktrees/
+
+# Playwright output
+frontend/test-results/
+frontend/playwright-report/
