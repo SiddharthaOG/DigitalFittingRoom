@@ -1,4 +1,4 @@
-﻿from pathlib import Path
+from pathlib import Path
 
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
@@ -13,8 +13,14 @@ class Settings(BaseSettings):
 
     database_url: str = ""
     clothsy_api_key: str = ""
-    clothsy_mock: bool = True
-    cors_origins: list[str] = ["*"]
+    use_mock_clothsy: bool = True
+    cors_origins: list[str] = [
+        "https://digital-fitting-room.vercel.app",
+        "https://digital-fitting-room-siddharthaog.vercel.app",
+        "https://digital-fitting-room-git-main-siddharthaog.vercel.app",
+        "http://localhost:5173",
+        "http://127.0.0.1:5173",
+    ]
     db_pool_min_size: int = 1
     db_pool_max_size: int = 10
 

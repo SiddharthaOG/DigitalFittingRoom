@@ -1,4 +1,4 @@
-﻿services:
+services:
   - type: web
     name: dfr-backend
     runtime: docker
@@ -11,7 +11,7 @@
         sync: false
       - key: CLOTHSY_API_KEY
         sync: false
-      - key: CLOTHSY_MOCK
+      - key: USE_MOCK_CLOTHSY
         value: "true"
       - key: CORS_ORIGINS
-        value: '["*"]'
+        value: '["https://digital-fitting-room.vercel.app","https://digital-fitting-room-siddharthaog.vercel.app","https://digital-fitting-room-git-main-siddharthaog.vercel.app","http://localhost:5173","http://127.0.0.1:5173"]'
