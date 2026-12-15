@@ -1,22 +1,11 @@
 from contextlib import asynccontextmanager
-from uuid import UUID, uuid4
+from datetime import UTC, datetime, timedelta
+from uuid import uuid4
 
 import pytest
 from fastapi.testclient import TestClient
 
 from app import main, routes
-
-
-@pytest.fixture
-def client(monkeypatch):
-    @asynccontextmanager
-    async def no_lifespan(_app):
-        yield
-
-    monkeypatch.setattr(main.app.router, "lifespan_context", no_lifespan)
-    monkeypatch.setattr(main.settings, "database_url", "")
-    with TestClient(main.app) as test_client:
-        yield test_client
 
 
 class FakeAcquire:
@@ -38,140 +27,314 @@ class FakePool:
         return FakeAcquire(self.connection)
 
 
-class SessionConnection:
-    async def fetchrow(self, query, *_args):
-        assert "INSERT INTO sessions" in query
-        return {"id": UUID("a3e8b8d5-c52a-4f24-8f5c-4b7a70f6e08d")}
+class MemoryConnection:
+    def __init__(self):
+        self.sessions = {}
+        self.garments = {
+            "shirt-blue": {
+                "garment_id": "shirt-blue",
+                "title": "Blue shirt",
+                "image_url": "https://cdn.example/shirt.jpg",
+                "provider_image_id": "clothsy-shirt-1",
+                "sizes": ["S", "M", "L"],
+                "style_tag": "everyday",
+            }
+        }
+        self.jobs = {}
+        self.idempotency = {}
+
+    async def fetchrow(self, query, *args):
+        if "INSERT INTO sessions" in query:
+            session_id = uuid4()
+            expires_at = datetime.now(UTC) + timedelta(hours=24)
+            self.sessions[session_id] = {
+                "person_image_id": args[0],
+                "consent": args[1] if len(args) > 1 else True,
+                "expires_at": expires_at,
+            }
+            return {"id": session_id, "expires_at": expires_at}
+
+        if "SELECT person_image_id" in query and "FROM sessions" in query:
+            session = self.sessions.get(args[0])
+            legacy_mock_allowed = len(args) > 1 and args[1] is True
+            if (
+                session
+                and (session["consent"] or legacy_mock_allowed)
+                and session["expires_at"] > datetime.now(UTC)
+            ):
+                return {"person_image_id": session["person_image_id"]}
+            return None
+
+        if "SELECT provider_image_id" in query and "FROM garments" in query:
+            garment = self.garments.get(args[0])
+            return {"provider_image_id": garment["provider_image_id"]} if garment else None
+
+        if "SELECT title" in query and "FROM garments" in query:
+            garment = self.garments.get(args[0])
+            return {"title": garment["title"]} if garment else None
+
+        if "SELECT status, result_url FROM tryon_results" in query:
+            jobs = [job for job in self.jobs.values() if job["session_id"] == args[0]]
+            if not jobs:
+                return None
+            latest = max(jobs, key=lambda job: job["created_at"])
+            return {"status": latest["status"], "result_url": latest["result_url"]}
+
+        if "SELECT id, request_fingerprint" in query:
+            job_id = self.idempotency.get(args[0])
+            if job_id:
+                return {
+                    "id": job_id,
+                    "request_fingerprint": self.jobs[job_id]["request_fingerprint"],
+                }
+            return None
+
+        if "INSERT INTO tryon_results" in query:
+            session_id, garment_id, title, provider_id, idem, fingerprint, fit = args
+            job_id = uuid4()
+            self.jobs[job_id] = {
+                "id": job_id,
+                "session_id": session_id,
+                "garment_id": garment_id,
+                "garment_title": title,
+                "provider_tryon_id": provider_id,
+                "idempotency_key": idem,
+                "request_fingerprint": fingerprint,
+                "status": "processing",
+                "result_url": None,
+                "fit_payload": __import__("json").loads(fit),
+                "created_at": datetime.now(UTC),
+                "completed_at": None,
+                "upload_ms": None,
+                "tryon_ms": None,
+                "poll_total_ms": None,
+                "end_to_end_ms": None,
+            }
+            self.idempotency[idem] = job_id
+            return {"id": job_id}
+
+        if "SELECT id, status, result_url, fit_payload" in query:
+            return self.jobs.get(args[0])
+
+        if "UPDATE tryon_results" in query:
+            return None
+
+        raise AssertionError(f"Unexpected SQL: {query}")
+
+    async def execute(self, query, *args):
+        if "INSERT INTO tryon_results" not in query:
+            raise AssertionError(f"Unexpected execute SQL: {query}")
+        session_id, garment_id, title, provider_id, idem, fingerprint = args
+        job_id = uuid4()
+        self.jobs[job_id] = {
+            "id": job_id, "session_id": session_id, "garment_id": garment_id,
+            "garment_title": title, "provider_tryon_id": provider_id,
+            "idempotency_key": idem, "request_fingerprint": fingerprint,
+            "status": "processing", "result_url": None, "created_at": datetime.now(UTC),
+        }
+
+    async def fetch(self, query, *_args):
+        assert "FROM garments" in query
+        return list(self.garments.values())
 
 
-class TryOnConnection:
-    async def fetchval(self, query, *_args):
-        assert "SELECT EXISTS" in query
-        return True
+@pytest.fixture
+def client(monkeypatch):
+    @asynccontextmanager
+    async def no_lifespan(_app):
+        yield
 
-    async def fetchrow(self, query, *_args):
-        assert "SELECT person_image_id" in query
-        return {"person_image_id": "mock-image-123"}
-
-    async def execute(self, query, *_args):
-        assert "INSERT INTO tryon_results" in query
-        return "INSERT 0 1"
-
-
-class StatusConnection:
-    def __init__(self, updated_row=None, latest_row=None):
-        self.updated_row = updated_row
-        self.latest_row = latest_row
-        self.calls = 0
-
-    async def fetchrow(self, query, *_args):
-        self.calls += 1
-        if self.calls == 1:
-            assert "UPDATE tryon_results" in query
-            return self.updated_row
-        assert "SELECT status, result_url, fit_score" in query
-        return self.latest_row
+    monkeypatch.setattr(main.app.router, "lifespan_context", no_lifespan)
+    connection = MemoryConnection()
+    monkeypatch.setattr(routes, "get_pool", lambda: FakePool(connection))
+    with TestClient(main.app) as test_client:
+        yield test_client, connection
 
 
-def test_health_contract_and_no_database_access(client, monkeypatch):
+def create_session(client):
+    response = client.post(
+        "/sessions",
+        json={"person_image_base64": "ZmFrZQ==", "consent": True},
+    )
+    assert response.status_code == 201
+    return response.json()
+
+
+def test_health_does_not_require_database(client, monkeypatch):
+    test_client, _ = client
+
     def fail_if_called():
         raise AssertionError("health must not access the database")
 
     monkeypatch.setattr(routes, "get_pool", fail_if_called)
-    response = client.get("/health")
+    response = test_client.get("/health")
     assert response.status_code == 200
     assert response.json() == {"status": "ok"}
 
 
-def test_create_session_contract(client, monkeypatch):
-    monkeypatch.setattr(routes, "get_pool", lambda: FakePool(SessionConnection()))
-
-    async def mock_image(_payload):
-        return "mock-image-123"
-
-    monkeypatch.setattr(routes, "_mock_clothsy_create_image", mock_image)
-    response = client.post("/session", json={"person_image_base64": "ZmFrZQ=="})
-
-    assert response.status_code == 201
-    assert response.json() == {"session_id": "a3e8b8d5-c52a-4f24-8f5c-4b7a70f6e08d"}
-
-
-def test_create_session_rejects_empty_image(client):
-    response = client.post("/session", json={"person_image_base64": " "})
+def test_session_requires_explicit_true_consent(client):
+    test_client, _ = client
+    response = test_client.post(
+        "/sessions",
+        json={"person_image_base64": "ZmFrZQ==", "consent": False},
+    )
     assert response.status_code == 422
+    assert response.json()["code"] == "validation_error"
 
 
-def test_create_tryon_contract(client, monkeypatch):
-    monkeypatch.setattr(routes, "get_pool", lambda: FakePool(TryOnConnection()))
-
-    async def mock_tryon(_image_id, _garment_id):
-        return "mock-tryon-123"
-
-    monkeypatch.setattr(routes, "_mock_clothsy_create_tryon", mock_tryon)
-    response = client.post(
-        "/tryon",
-        json={
-            "session_id": "a3e8b8d5-c52a-4f24-8f5c-4b7a70f6e08d",
-            "garment_id": "garment-001",
-        },
-    )
-
-    assert response.status_code == 202
-    assert response.json() == {"status": "processing"}
+def test_session_returns_expiry(client):
+    test_client, _ = client
+    result = create_session(test_client)
+    assert result["session_id"]
+    assert datetime.fromisoformat(result["expires_at"]) > datetime.now(UTC)
 
 
-def test_create_tryon_returns_404_for_missing_session(client, monkeypatch):
-    class MissingSessionConnection:
-        async def fetchval(self, _query, *_args):
-            return False
-
-    monkeypatch.setattr(
-        routes, "get_pool", lambda: FakePool(MissingSessionConnection())
-    )
-    response = client.post(
-        "/tryon",
-        json={
-            "session_id": str(uuid4()),
-            "garment_id": "garment-001",
-        },
-    )
-    assert response.status_code == 404
-
-
-def test_tryon_status_returns_processing_before_five_seconds(client, monkeypatch):
-    row = {"status": "processing", "result_url": None, "fit_score": None}
-    monkeypatch.setattr(
-        routes, "get_pool", lambda: FakePool(StatusConnection(latest_row=row))
-    )
-    response = client.get("/tryon/a3e8b8d5-c52a-4f24-8f5c-4b7a70f6e08d/status")
+def test_garment_catalogue_is_database_backed(client):
+    test_client, _ = client
+    response = test_client.get("/garments")
     assert response.status_code == 200
-    assert response.json() == {"status": "processing"}
+    assert response.json()[0]["garment_id"] == "shirt-blue"
+    assert "provider_image_id" not in response.json()[0]
 
 
-def test_tryon_status_returns_completed_result(client, monkeypatch):
-    row = {
-        "status": "done",
-        "result_url": "https://mock.com/img.jpg",
-        "fit_score": 87.5,
-    }
-    monkeypatch.setattr(
-        routes, "get_pool", lambda: FakePool(StatusConnection(updated_row=row))
-    )
-    response = client.get("/tryon/a3e8b8d5-c52a-4f24-8f5c-4b7a70f6e08d/status")
-    assert response.status_code == 200
-    assert response.json() == {
-        "status": "done",
-        "result_url": "https://mock.com/img.jpg",
-        "fit_score": 87.5,
+def test_multiple_tryons_are_independent_and_idempotent(client):
+    test_client, connection = client
+    session = create_session(test_client)
+    payload = {
+        "session_id": session["session_id"],
+        "garment_id": "shirt-blue",
+        "garment_title": "Blue shirt",
+        "consent": True,
+        "idempotency_key": "job-blue-shirt-001",
     }
 
+    first = test_client.post("/tryons", json=payload)
+    second = test_client.post("/tryons", json=payload)
+    other = test_client.post(
+        "/tryons",
+        json={**payload, "idempotency_key": "job-blue-shirt-002"},
+    )
 
-def test_tryon_status_returns_404_when_no_result(client, monkeypatch):
-    monkeypatch.setattr(routes, "get_pool", lambda: FakePool(StatusConnection()))
-    response = client.get("/tryon/a3e8b8d5-c52a-4f24-8f5c-4b7a70f6e08d/status")
-    assert response.status_code == 404
+    assert first.status_code == second.status_code == other.status_code == 202
+    assert first.json()["tryon_id"] == second.json()["tryon_id"]
+    assert first.json()["tryon_id"] != other.json()["tryon_id"]
+    assert len(connection.jobs) == 2
+    assert first.json()["provider_status"] == "processing"
+    assert first.json()["status_url"] == f"/tryons/{first.json()['tryon_id']}"
 
 
-def test_tryon_status_rejects_invalid_uuid(client):
-    response = client.get("/tryon/not-a-uuid/status")
+def test_idempotency_key_cannot_be_reused_for_different_payload(client):
+    test_client, _ = client
+    session = create_session(test_client)
+    payload = {
+        "session_id": session["session_id"],
+        "garment_id": "shirt-blue",
+        "garment_title": "Blue shirt",
+        "consent": True,
+        "idempotency_key": "job-blue-shirt-003",
+    }
+    assert test_client.post("/tryons", json=payload).status_code == 202
+    conflict = test_client.post(
+        "/tryons",
+        json={**payload, "garment_title": "Different title"},
+    )
+    assert conflict.status_code == 409
+    assert conflict.json()["code"] == "conflict"
+
+
+def test_tryon_status_is_scoped_to_app_job_id(client):
+    test_client, _ = client
+    session = create_session(test_client)
+    created = test_client.post(
+        "/tryons",
+        json={
+            "session_id": session["session_id"],
+            "garment_id": "shirt-blue",
+            "garment_title": "Blue shirt",
+            "consent": True,
+            "idempotency_key": "job-blue-shirt-004",
+        },
+    ).json()
+    response = test_client.get(created["status_url"])
+    assert response.status_code == 200
+    body = response.json()
+    assert body["tryon_id"] == created["tryon_id"]
+    assert body["status"] == "processing"
+    assert body["fit"]["status"] == "insufficient_data"
+    assert body["fit"]["overall_score"] is None
+
+
+def test_missing_garment_and_expired_session_fail(client):
+    test_client, connection = client
+    session = create_session(test_client)
+    payload = {
+        "session_id": session["session_id"],
+        "garment_id": "not-in-catalogue",
+        "garment_title": "Unknown",
+        "consent": True,
+        "idempotency_key": "job-missing-garment",
+    }
+    assert test_client.post("/tryons", json=payload).status_code == 404
+    connection.sessions[next(iter(connection.sessions))]["expires_at"] = datetime.now(UTC)
+    payload["garment_id"] = "shirt-blue"
+    assert test_client.post("/tryons", json=payload).status_code == 404
+
+
+def test_tryon_requires_explicit_consent(client):
+    test_client, _ = client
+    session = create_session(test_client)
+    response = test_client.post(
+        "/tryons",
+        json={
+            "session_id": session["session_id"],
+            "garment_id": "shirt-blue",
+            "garment_title": "Blue shirt",
+            "consent": False,
+            "idempotency_key": "job-no-consent",
+        },
+    )
     assert response.status_code == 422
+    assert response.json()["code"] == "validation_error"
+
+
+def test_legacy_routes_preserve_old_shapes_without_fake_fit_score(client):
+    test_client, connection = client
+    session_response = test_client.post(
+        "/session", json={"person_image_base64": "ZmFrZQ=="}
+    )
+    assert session_response.status_code == 201
+    assert set(session_response.json()) == {"session_id"}
+    session_id = session_response.json()["session_id"]
+    assert connection.sessions[next(iter(connection.sessions))]["consent"] is False
+
+    tryon_response = test_client.post(
+        "/tryon", json={"session_id": session_id, "garment_id": "shirt-blue"}
+    )
+    assert tryon_response.status_code == 202
+    assert tryon_response.json() == {"status": "processing"}
+
+    status_response = test_client.get(f"/tryon/{session_id}/status")
+    assert status_response.status_code == 200
+    assert status_response.json()["status"] == "processing"
+    assert status_response.json()["fit_score"] is None
+
+
+def test_legacy_session_requires_consent_when_real_mode_is_enabled(client, monkeypatch):
+    test_client, _ = client
+    monkeypatch.setattr(routes.settings, "use_mock_clothsy", False)
+    response = test_client.post(
+        "/session", json={"person_image_base64": "ZmFrZQ=="}
+    )
+    assert response.status_code == 503
+    assert response.json()["code"] == "service_unavailable"
+
+
+def test_legacy_tryon_is_disabled_in_real_mode(client, monkeypatch):
+    test_client, _ = client
+    monkeypatch.setattr(routes.settings, "use_mock_clothsy", False)
+    response = test_client.post(
+        "/tryon",
+        json={"session_id": str(uuid4()), "garment_id": "shirt-blue", "consent": True},
+    )
+    assert response.status_code == 503
+    assert response.json()["code"] == "service_unavailable"
