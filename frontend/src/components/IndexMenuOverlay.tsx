@@ -26,6 +26,8 @@ export function IndexMenuOverlay({ onClose }: { onClose: () => void }) {
   const geometryDriftRef = useRef<HTMLDivElement>(null);
   const closeButtonRef = useRef<HTMLButtonElement>(null);
   const closeTimelineRef = useRef<gsap.core.Timeline | null>(null);
+  const closeFallbackRef = useRef<number | null>(null);
+  const closeFinishedRef = useRef(false);
   const onCloseRef = useRef(onClose);
   const pendingHrefRef = useRef<string | null>(null);
   const closingRef = useRef(false);
@@ -37,7 +39,14 @@ export function IndexMenuOverlay({ onClose }: { onClose: () => void }) {
     closingRef.current = true;
     pendingHrefRef.current = href ?? null;
 
+    closeFinishedRef.current = false;
     const finish = () => {
+      if (closeFinishedRef.current) return;
+      closeFinishedRef.current = true;
+      if (closeFallbackRef.current !== null) {
+        window.clearTimeout(closeFallbackRef.current);
+        closeFallbackRef.current = null;
+      }
       const pendingHref = pendingHrefRef.current;
       onCloseRef.current();
       if (pendingHref) {
@@ -56,6 +65,8 @@ export function IndexMenuOverlay({ onClose }: { onClose: () => void }) {
     }
 
     const labels = overlay.querySelectorAll(".index-menu__row-label-wrap");
+    // Keep the close action reliable if a backgrounded tab throttles GSAP's ticker.
+    closeFallbackRef.current = window.setTimeout(finish, 1_200);
     closeTimelineRef.current = gsap.timeline({ onComplete: finish })
       .to(labels, { yPercent: -110, opacity: 0, duration: 0.35, stagger: 0.025, ease: "power2.in" }, 0)
       .to(panel, { clipPath: PANEL_CLOSED_RIGHT, duration: 0.72, ease: "expo.inOut" }, 0.12)
@@ -145,6 +156,10 @@ export function IndexMenuOverlay({ onClose }: { onClose: () => void }) {
     return () => {
       window.cancelAnimationFrame(frame);
       document.removeEventListener("keydown", keydown);
+      if (closeFallbackRef.current !== null) {
+        window.clearTimeout(closeFallbackRef.current);
+        closeFallbackRef.current = null;
+      }
       closeTimelineRef.current?.kill();
       previousFocus?.focus();
     };
