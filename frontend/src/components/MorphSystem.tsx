@@ -113,6 +113,9 @@ export function MorphSystem({ color, viewportRef, variant, reducedMotion }: Morp
       ? target
       : THREE.MathUtils.damp(uniforms.uProgress.value, target, 9, delta);
     uniforms.uTime.value = reducedMotion ? 0 : state.clock.elapsedTime;
+    if (import.meta.env.DEV && variant === "human") {
+      document.documentElement.dataset.dfrMotionTime = String(uniforms.uTime.value);
+    }
     uniforms.uPixelRatio.value = gl.getPixelRatio();
     points.visible = uniforms.uProgress.value > 0.012;
 

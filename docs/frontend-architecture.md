@@ -20,7 +20,7 @@ Legacy files `FittingRoomCanvas`, `GarmentHumanMorph` and `GarmentModel` are not
 Swatch color is passed through `GarmentView` to both `SolidGarment` and `MorphSystem`; the latter updates particle shader `uColor` and `uRimColor` uniforms. Any swatch path must preserve this shared ownership.
 
 ## Motion, cursor and loader
-Native scroll is authoritative; Lenis + ScrollTrigger coordinate in `useEditorialMotion`. Text reveals use `data-reveal`. The custom cursor is a 24px rust ring with a 4px dot, `pointer-events: none`, and difference blending. Loader tracks Drei asset progress and unlocks scroll on exit.
+Native scroll is authoritative; Lenis + ScrollTrigger coordinate in `useEditorialMotion`. Text reveals use `data-reveal`. The custom cursor is a 24px rust ring with a 4px dot, `pointer-events: none`, and difference blending. Loader tracks Drei asset progress and unlocks scroll on exit. `useReducedMotion` is passed into the active scene to suppress motion, but the Canvas still mounts; a dedicated static-poster fallback is not implemented yet.
 
 ## Typography and palette
 The current CSS imports Cormorant Garamond (editorial serif), DM Sans (body/UI), and Space Grotesk (display/labels) from Google Fonts. Typography/font-face declarations are centralized in `frontend/src/styles.css`; palette tokens are in `frontend/src/lib/palette.ts` and documented in [palette.md](palette.md).

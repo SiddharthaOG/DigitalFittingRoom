@@ -7,6 +7,9 @@ test("reduced-motion preference keeps page usable and avoids scroll lock after l
   await expect(page.locator(".monument-loader")).toBeHidden({ timeout: 60_000 });
   await expect(page.locator(".hero-section")).toBeVisible();
   await expect(page.locator("#studio")).toBeAttached();
+  await expect(page.locator(".story-canvas-layer")).toHaveCount(1);
+  await expect.poll(() => page.locator("html").getAttribute("data-dfr-motion-time"))
+    .toBe("0");
 });
 
 test("scrolling forward advances morph progress and scrolling back restores the solid garment", async ({ page }, testInfo) => {
