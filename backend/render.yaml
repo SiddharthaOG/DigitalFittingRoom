@@ -15,3 +15,5 @@ services:
         value: "true"
       - key: CORS_ORIGINS
         value: '["https://digital-fitting-room.vercel.app","https://digital-fitting-room-siddharthaog.vercel.app","https://digital-fitting-room-git-main-siddharthaog.vercel.app","http://localhost:5173","http://127.0.0.1:5173"]'
+      - key: CORS_ORIGIN_REGEX
+        value: '^https://digital-fitting-room-(?:[a-z0-9]+|git-[a-z0-9-]+-[a-z0-9]+)-siddharthaog\.vercel\.app$'

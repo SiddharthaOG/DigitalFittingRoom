@@ -22,6 +22,7 @@ class Settings(BaseSettings):
         "http://localhost:5173",
         "http://127.0.0.1:5173",
     ]
+    cors_origin_regex: str = r"^https://digital-fitting-room-(?:[a-z0-9]+|git-[a-z0-9-]+-[a-z0-9]+)-siddharthaog\.vercel\.app$"
     db_pool_min_size: int = 1
     db_pool_max_size: int = 10
 
