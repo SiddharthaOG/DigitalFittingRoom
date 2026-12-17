@@ -113,7 +113,7 @@ export function Act3FittingSpace({
   const hasPhoto = Boolean(selectedFile || previewUrl);
   const canSubmit = Boolean(selectedFile && selectedGarment && selectedSize && consent && onStartTryon && !busy);
   const insufficientData = tryon.status === "done" && (!tryon.fit || tryon.fit.confidence === "insufficient_data");
-  const referenceMeasurements = selectedGarment?.size_chart?.[selectedSize];
+  const referenceMeasurements = selectedGarment?.size_chart?.sizes[selectedSize];
   const conciergeProps = {
     garmentId: selectedGarment?.garment_id ?? garmentId ?? "",
     fitScore: tryon.fitScore,
@@ -197,7 +197,7 @@ export function Act3FittingSpace({
               </div>
               {referenceMeasurements ? (
                 <div style={{ marginTop: "0.8rem", fontSize: "0.72rem" }}>
-                  <strong>REFERENCE MEASUREMENTS — NOT A FIT SCORE</strong>
+                  <strong>REFERENCE MEASUREMENTS{selectedGarment.size_chart?.unit ? ` / ${selectedGarment.size_chart.unit.toUpperCase()}` : ""} — NOT A FIT SCORE</strong>
                   <dl style={{ display: "flex", flexWrap: "wrap", gap: "0.5rem 1rem", margin: "0.5rem 0 0" }}>
                     {Object.entries(referenceMeasurements).map(([label, value]) => (
                       <div key={label}><dt style={{ display: "inline" }}>{label}: </dt><dd style={{ display: "inline", margin: 0 }}>{value ?? "—"}</dd></div>

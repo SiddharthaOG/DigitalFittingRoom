@@ -1,6 +1,9 @@
 export type SizeChartMeasurement = string | number | null;
 
-export type GarmentSizeChart = Record<string, Record<string, SizeChartMeasurement>>;
+export interface GarmentSizeChart {
+  unit?: string | null;
+  sizes: Record<string, Record<string, SizeChartMeasurement>>;
+}
 
 export interface Garment {
   garment_id: string;
