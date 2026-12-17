@@ -17,6 +17,8 @@ export interface StartTryonInput {
 
 interface TryonAttempt extends StartTryonInput {
   idempotencyKey: string;
+  sessionId: string | null;
+  autoRetried: boolean;
 }
 
 export interface TryonFlowState {
@@ -63,6 +65,13 @@ function normalizeError(error: unknown): Pick<TryonFlowState, "error" | "errorCo
     error: error instanceof Error ? error.message : "The fitting request could not be completed.",
     errorCode: "general",
   };
+}
+
+function canAutoRetry(error: unknown, attempt: TryonAttempt): boolean {
+  if (attempt.autoRetried || !attempt.sessionId || !isApiError(error)) return false;
+  if (error.code === "timeout") return true;
+  if (error.code !== "general") return false;
+  return error.status === undefined || error.status >= 500;
 }
 
 export function useTryon(onReveal?: () => void): ReturnType<typeof useTryonImplementation>;
@@ -116,7 +125,7 @@ function useTryonImplementation(onReveal?: () => void) {
     clearPollTimers();
   }, []);
 
-  const executeAttempt = async (attempt: TryonAttempt) => {
+  const executeAttempt = async (attempt: TryonAttempt, autoRetry = false) => {
     const operation = operationRef.current + 1;
     operationRef.current = operation;
     clearPollTimers();
@@ -129,18 +138,25 @@ function useTryonImplementation(onReveal?: () => void) {
       status: "uploading",
       fileName: attempt.fileName ?? null,
       selectedSize: attempt.selectedSize,
+      sessionId: autoRetry ? attempt.sessionId : null,
     });
 
     try {
-      const session = await createSession({
-        person_image_base64: attempt.imageBase64,
-        consent: true,
-      }, controller.signal);
-      if (operationRef.current !== operation) return;
-      setState((current) => ({ ...current, sessionId: session.session_id }));
+      let sessionId = attempt.sessionId;
+      if (!autoRetry) {
+        const session = await createSession({
+          person_image_base64: attempt.imageBase64,
+          consent: true,
+        }, controller.signal);
+        if (operationRef.current !== operation) return;
+        sessionId = session.session_id;
+        attempt.sessionId = sessionId;
+        setState((current) => ({ ...current, sessionId }));
+      }
+      if (!sessionId) throw { error: "The fitting session is unavailable.", code: "validation" } satisfies ApiError;
 
       const tryon = await createTryon({
-        session_id: session.session_id,
+        session_id: sessionId,
         garment_id: attempt.garment.garment_id,
         garment_title: attempt.garment.title,
         consent: true,
@@ -151,15 +167,16 @@ function useTryonImplementation(onReveal?: () => void) {
 
       pollTimeoutRef.current = window.setTimeout(() => {
         if (operationRef.current !== operation) return;
-        operationRef.current += 1;
         clearPollTimers();
         controller.abort();
-        setState((current) => ({
-          ...current,
-          status: "error",
-          error: "The fitting service took too long to respond.",
-          errorCode: "timeout",
-        }));
+        const timeoutError = { error: "The fitting service took too long to respond.", code: "timeout" } satisfies ApiError;
+        if (canAutoRetry(timeoutError, attempt)) {
+          attempt.autoRetried = true;
+          void executeAttempt(attempt, true);
+          return;
+        }
+        operationRef.current += 1;
+        setState((current) => ({ ...current, status: "error", ...normalizeError(timeoutError) }));
       }, POLL_TIMEOUT_MS);
 
       const poll = async () => {
@@ -176,8 +193,15 @@ function useTryonImplementation(onReveal?: () => void) {
               resultUrl: result.result_url ?? null,
               fitScore: result.fit?.overall_score ?? null,
               fit: result.fit ?? null,
-              timing: result.timing ?? null,
-              sessionId: session.session_id,
+              timing: [result.upload_ms, result.tryon_ms, result.poll_total_ms, result.end_to_end_ms].some((value) => typeof value === "number")
+                ? {
+                    upload_ms: result.upload_ms,
+                    tryon_ms: result.tryon_ms,
+                    poll_total_ms: result.poll_total_ms,
+                    end_to_end_ms: result.end_to_end_ms,
+                  }
+                : null,
+              sessionId,
               tryonId: tryon.tryon_id,
               selectedSize: attempt.selectedSize,
               error: null,
@@ -186,11 +210,18 @@ function useTryonImplementation(onReveal?: () => void) {
             onRevealRef.current?.();
             return;
           }
-          if (["error", "failed", "timeout"].includes(result.status)) {
-            throw {
-              error: "The fitting service could not create this look.",
-              code: result.status === "timeout" ? "timeout" : "general",
-            } satisfies ApiError;
+          if (result.status === "timeout") {
+            throw { error: "The fitting service took too long to respond.", code: "timeout" } satisfies ApiError;
+          }
+          if (["error", "failed", "expired"].includes(result.status)) {
+            clearPollTimers();
+            setState((current) => ({
+              ...current,
+              status: "error",
+              error: result.status === "expired" ? "The fitting session expired before completion." : "The fitting service could not create this look.",
+              errorCode: result.status === "expired" ? "validation" : "general",
+            }));
+            return;
           }
 
           setState((current) => ({ ...current, status: "processing" }));
@@ -198,6 +229,11 @@ function useTryonImplementation(onReveal?: () => void) {
         } catch (error) {
           if (operationRef.current !== operation || controller.signal.aborted) return;
           clearPollTimers();
+          if (canAutoRetry(error, attempt)) {
+            attempt.autoRetried = true;
+            await executeAttempt(attempt, true);
+            return;
+          }
           setState((current) => ({ ...current, status: "error", ...normalizeError(error) }));
         }
       };
@@ -206,13 +242,19 @@ function useTryonImplementation(onReveal?: () => void) {
     } catch (error) {
       if (operationRef.current !== operation || controller.signal.aborted) return;
       clearPollTimers();
+      if (canAutoRetry(error, attempt)) {
+        attempt.autoRetried = true;
+        await executeAttempt(attempt, true);
+        return;
+      }
       setState((current) => ({ ...current, status: "error", ...normalizeError(error) }));
     }
   };
 
   const startTryon = async (input: StartTryonInput | File) => {
     if (!(input instanceof File) && input.consent === true && input.garment?.garment_id) {
-      const attempt = { ...input, idempotencyKey: crypto.randomUUID() };
+      lastAttemptRef.current = null;
+      const attempt = { ...input, idempotencyKey: crypto.randomUUID(), sessionId: null, autoRetried: false };
       lastAttemptRef.current = attempt;
       await executeAttempt(attempt);
       return;
@@ -227,8 +269,23 @@ function useTryonImplementation(onReveal?: () => void) {
   };
 
   const retry = async () => {
-    if (lastAttemptRef.current) await executeAttempt(lastAttemptRef.current);
+    const attempt = lastAttemptRef.current;
+    if (!attempt?.sessionId) return;
+    attempt.autoRetried = true;
+    await executeAttempt(attempt, true);
   };
 
-  return { ...state, garments, garmentsLoading, garmentsError, startTryon, retry };
+  const newAttempt = async () => {
+    const previous = lastAttemptRef.current;
+    if (!previous) return;
+    await startTryon({
+      imageBase64: previous.imageBase64,
+      garment: previous.garment,
+      selectedSize: previous.selectedSize,
+      consent: true,
+      fileName: previous.fileName,
+    });
+  };
+
+  return { ...state, garments, garmentsLoading, garmentsError, startTryon, retry, newAttempt };
 }

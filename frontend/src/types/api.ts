@@ -36,7 +36,7 @@ export interface TryonCreateResponse {
   status_url: string;
 }
 
-export type TryonStatus = "queued" | "processing" | "done" | "error" | "timeout" | "failed";
+export type TryonStatus = "queued" | "processing" | "done" | "error" | "timeout" | "failed" | "expired";
 
 export interface FitZone {
   label?: string;
@@ -48,6 +48,7 @@ export interface FitZone {
 }
 
 export interface FitPayload {
+  status?: "estimated" | "insufficient_data";
   overall_score?: number | null;
   confidence?: string | null;
   recommended_size?: string | null;
@@ -59,14 +60,16 @@ export interface TimingPayload {
   upload_ms?: number | null;
   tryon_ms?: number | null;
   poll_total_ms?: number | null;
+  end_to_end_ms?: number | null;
 }
 
-export interface TryonStatusResponse {
+export interface TryonStatusResponse extends TimingPayload {
   tryon_id: string;
   status: TryonStatus;
   result_url?: string | null;
   fit?: FitPayload | null;
-  timing?: TimingPayload | null;
+  created_at: string;
+  completed_at?: string | null;
 }
 
 export type ApiErrorCode = "validation" | "provider_busy" | "timeout" | "general";
