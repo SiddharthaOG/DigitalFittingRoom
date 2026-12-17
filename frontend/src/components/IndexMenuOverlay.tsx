@@ -48,12 +48,29 @@ export function IndexMenuOverlay({ onClose }: { onClose: () => void }) {
         closeFallbackRef.current = null;
       }
       const pendingHref = pendingHrefRef.current;
-      onCloseRef.current();
       if (pendingHref) {
-        window.requestAnimationFrame(() => {
-          window.dispatchEvent(new CustomEvent<string>("dfr:navigate", { detail: pendingHref }));
-        });
+        let removeLockListener: (() => void) | null = null;
+        const dispatchNavigation = () => {
+          removeLockListener?.();
+          removeLockListener = null;
+          // Let the Lenis lock listener resume the instance before scrolling.
+          window.requestAnimationFrame(() => {
+            window.dispatchEvent(new CustomEvent<string>("dfr:navigate", { detail: pendingHref }));
+          });
+        };
+
+        if (document.documentElement.classList.contains("is-scroll-locked")) {
+          const onLockChange = (event: Event) => {
+            if ((event as CustomEvent<boolean>).detail) return;
+            dispatchNavigation();
+          };
+          window.addEventListener("dfr:scroll-lock", onLockChange);
+          removeLockListener = () => window.removeEventListener("dfr:scroll-lock", onLockChange);
+        } else {
+          dispatchNavigation();
+        }
       }
+      onCloseRef.current();
     };
 
     const overlay = overlayRef.current;
