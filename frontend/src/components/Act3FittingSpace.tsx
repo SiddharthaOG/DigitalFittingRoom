@@ -43,6 +43,7 @@ type Act3FittingSpaceProps = {
   garmentsError?: string | null;
   onStartTryon?: (input: StartTryonInput) => void | Promise<void>;
   onRetry?: () => void | Promise<void>;
+  onNewAttempt?: () => void | Promise<void>;
 };
 
 function fileToBase64(file: File): Promise<string> {
@@ -93,7 +94,7 @@ export function Act3FittingSpace({
   garmentsLoading = false,
   garmentsError,
   onStartTryon,
-  onRetry,
+  onNewAttempt,
 }: Act3FittingSpaceProps) {
   const [conciergeOpen, setConciergeOpen] = useState(false);
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
@@ -254,7 +255,7 @@ export function Act3FittingSpace({
                 {tryon.status === "done" ? "YOUR FITTING PREVIEW IS READY" : null}
                 {tryon.status === "error" ? ERROR_COPY[tryon.errorCode ?? "general"] : null}
               </span>
-              {tryon.status === "error" && onRetry ? <button type="button" onClick={onRetry}>RETRY THIS FITTING ↻</button> : null}
+              {tryon.status === "error" && onNewAttempt ? <button type="button" onClick={onNewAttempt}>TRY A NEW FITTING ↻</button> : null}
               {tryon.fit?.overall_score !== null && tryon.fit?.overall_score !== undefined ? <strong>ESTIMATED FIT SCORE / {tryon.fit.overall_score}%</strong> : null}
               {tryon.fit?.confidence ? <span>CONFIDENCE / {tryon.fit.confidence.replaceAll("_", " ")}</span> : null}
               {insufficientData ? <strong>INSUFFICIENT DATA — A RELIABLE FIT ASSESSMENT IS NOT AVAILABLE.</strong> : null}
