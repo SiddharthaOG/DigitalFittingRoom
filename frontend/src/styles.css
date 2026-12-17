@@ -10,7 +10,8 @@
   --paper-light: #f6f3ed;
   --ink: #24231f;
   --ink-soft: #4b4942;
-  --muted: #817d73;
+  /* WCAG AA: target at least 4.5:1 for normal text against --paper-light. */
+  --muted: #726e65;
   --line: rgba(36, 35, 31, .18);
   --accent: #8d3d35;
   --serif: "Cormorant Garamond", Georgia, serif;
