@@ -1,5 +1,6 @@
 import type { CSSProperties, RefObject } from "react";
 import { SWATCHES } from "../lib/palette";
+import { ScrambleText } from "./ScrambleText";
 
 export function ColorStudy({ activeColor, onColorChange }: {
   activeColor: string;
@@ -63,7 +64,7 @@ export function HeroAct1({ viewportRef, activeColor, onColorChange }: HeroAct1Pr
       </div>
 
       <div className="hero-visual" data-frame-reveal>
-        <div className="visual-topline"><span>OBJECT STUDY — 001</span><span>FORM / FABRIC / FEEL</span></div>
+        <div className="visual-topline" data-scramble-trigger><span><ScrambleText text="OBJECT STUDY — 001" /></span><span><ScrambleText text="FORM / FABRIC / FEEL" /></span></div>
         <div
           className="visual-stage garment-viewport"
           ref={viewportRef}

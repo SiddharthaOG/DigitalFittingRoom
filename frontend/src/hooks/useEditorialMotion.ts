@@ -63,6 +63,31 @@ export function useEditorialMotion({ root, heroViewport, bodyViewport }: MotionR
   }, [bodyViewport, heroViewport, reducedMotion]);
 
   useEffect(() => {
+    const onScrollLock = (event: Event) => {
+      const locked = (event as CustomEvent<boolean>).detail;
+      if (locked) lenisRef.current?.stop();
+      else if (!loaderVisible) lenisRef.current?.start();
+    };
+    window.addEventListener("dfr:scroll-lock", onScrollLock);
+    return () => window.removeEventListener("dfr:scroll-lock", onScrollLock);
+  }, [loaderVisible]);
+
+  useEffect(() => {
+    const onNavigate = (event: Event) => {
+      const selector = (event as CustomEvent<string>).detail;
+      const target = document.querySelector<HTMLElement>(selector);
+      if (!target) return;
+      if (!reducedMotion && lenisRef.current) {
+        lenisRef.current.scrollTo(target, { offset: -88, duration: 1.25 });
+      } else {
+        target.scrollIntoView({ behavior: "auto", block: "start" });
+      }
+    };
+    window.addEventListener("dfr:navigate", onNavigate);
+    return () => window.removeEventListener("dfr:navigate", onNavigate);
+  }, [reducedMotion]);
+
+  useEffect(() => {
     if (!root.current) return;
     if (loaderVisible) {
       document.documentElement.classList.add("is-loading");
