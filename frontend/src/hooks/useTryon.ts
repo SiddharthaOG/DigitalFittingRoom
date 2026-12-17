@@ -141,7 +141,7 @@ function useTryonImplementation(onReveal?: () => void) {
 
       const tryon = await createTryon({
         session_id: session.session_id,
-        garment_id: attempt.garment.id,
+        garment_id: attempt.garment.garment_id,
         garment_title: attempt.garment.title,
         consent: true,
         idempotency_key: attempt.idempotencyKey,
@@ -211,7 +211,7 @@ function useTryonImplementation(onReveal?: () => void) {
   };
 
   const startTryon = async (input: StartTryonInput | File) => {
-    if (!(input instanceof File) && input.consent === true && input.garment?.id) {
+    if (!(input instanceof File) && input.consent === true && input.garment?.garment_id) {
       const attempt = { ...input, idempotencyKey: crypto.randomUUID() };
       lastAttemptRef.current = attempt;
       await executeAttempt(attempt);

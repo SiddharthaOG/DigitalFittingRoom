@@ -3,10 +3,10 @@ export type SizeChartMeasurement = string | number | null;
 export type GarmentSizeChart = Record<string, Record<string, SizeChartMeasurement>>;
 
 export interface Garment {
-  id: string;
+  garment_id: string;
   title: string;
   style_tag?: string | null;
-  image_url: string;
+  image_url: string | null;
   sizes: string[];
   size_chart?: GarmentSizeChart | null;
 }

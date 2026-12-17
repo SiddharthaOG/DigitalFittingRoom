@@ -104,7 +104,7 @@ export function Act3FittingSpace({
   const [readingPhoto, setReadingPhoto] = useState(false);
   const closeConcierge = useCallback(() => setConciergeOpen(false), []);
 
-  const selectedGarment = garments.find((garment) => garment.id === selectedGarmentId) ?? garments[0] ?? null;
+  const selectedGarment = garments.find((garment) => garment.garment_id === selectedGarmentId) ?? garments[0] ?? null;
   const selectedSize = selectedGarment?.sizes.includes(selectedSizeState)
     ? selectedSizeState
     : selectedGarment?.sizes[0] ?? "";
@@ -114,7 +114,7 @@ export function Act3FittingSpace({
   const insufficientData = tryon.status === "done" && (!tryon.fit || tryon.fit.confidence === "insufficient_data");
   const referenceMeasurements = selectedGarment?.size_chart?.[selectedSize];
   const conciergeProps = {
-    garmentId: selectedGarment?.id ?? garmentId ?? "",
+    garmentId: selectedGarment?.garment_id ?? garmentId ?? "",
     fitScore: tryon.fitScore,
     selectedSize,
     fit: tryon.fit,
@@ -160,15 +160,20 @@ export function Act3FittingSpace({
             <div style={{ display: "flex", flexWrap: "wrap", gap: "0.55rem" }}>
               {garments.map((garment) => (
                 <button
-                  key={garment.id}
+                  key={garment.garment_id}
                   type="button"
-                  aria-pressed={selectedGarment?.id === garment.id}
-                  style={pillStyle(selectedGarment?.id === garment.id)}
+                  aria-pressed={selectedGarment?.garment_id === garment.garment_id}
+                  style={pillStyle(selectedGarment?.garment_id === garment.garment_id)}
                   onClick={() => {
-                    setSelectedGarmentId(garment.id);
+                    setSelectedGarmentId(garment.garment_id);
                     setSelectedSizeState(garment.sizes[0] ?? "");
                   }}
                 >
+                  <img
+                    src={garment.image_url ?? "/editorial/tshirt-front.webp"}
+                    alt=""
+                    style={{ display: "block", width: "100%", maxWidth: "7rem", aspectRatio: "4 / 5", objectFit: "cover", marginBottom: "0.5rem" }}
+                  />
                   {garment.title}{garment.style_tag ? <small style={{ display: "block", marginTop: "0.25rem" }}>{garment.style_tag}</small> : null}
                 </button>
               ))}
