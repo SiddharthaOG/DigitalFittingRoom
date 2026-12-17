@@ -36,15 +36,18 @@ class FitAssessment(BaseModel):
     zones: list[dict[str, object]] = Field(default_factory=list)
 
 
+ProviderStatus = Literal["queued", "processing", "completed", "failed", "timed_out"]
+
+
 class TryOnCreateResponse(BaseModel):
     tryon_id: UUID
-    provider_status: Literal["processing"]
+    provider_status: ProviderStatus
     status_url: str
 
 
 class TryOnStatusResponse(BaseModel):
     tryon_id: UUID
-    status: Literal["queued", "processing", "done", "failed", "expired"]
+    status: ProviderStatus
     result_url: str | None = None
     fit: FitAssessment
     created_at: datetime
@@ -69,6 +72,7 @@ class HealthResponse(BaseModel):
 
 class LegacySessionCreateRequest(BaseModel):
     """Compatibility request for the frontend deployed before B1."""
+
     model_config = ConfigDict(str_strip_whitespace=True)
 
     person_image_base64: str = Field(min_length=1, max_length=20_000_000)
@@ -77,6 +81,7 @@ class LegacySessionCreateRequest(BaseModel):
 
 class LegacyTryOnCreateRequest(BaseModel):
     """Compatibility request for the frontend deployed before B1."""
+
     model_config = ConfigDict(str_strip_whitespace=True)
 
     session_id: UUID

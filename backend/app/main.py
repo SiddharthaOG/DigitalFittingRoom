@@ -6,6 +6,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
+from app.clothsy import ClothsyClient
 from app.config import settings
 from app.db import close_pool, get_pool, init_pool
 from app.models import HealthResponse
@@ -19,7 +20,7 @@ logger = logging.getLogger("dfr")
 
 
 @asynccontextmanager
-async def lifespan(_: FastAPI):
+async def lifespan(app: FastAPI):
     if settings.database_url:
         try:
             pool = await init_pool()
@@ -33,13 +34,34 @@ async def lifespan(_: FastAPI):
     else:
         logger.warning("DATABASE_URL is not configured; database readiness is disabled")
 
-    yield
-    await close_pool()
+    app.state.clothsy = None
+    if not settings.use_mock_clothsy:
+        if not settings.clothsy_api_key or not settings.clothsy_base_url:
+            # Never silently run mock logic when the operator explicitly enabled real mode.
+            logger.error("real_provider_mode_requires_clothsy_api_key_and_base_url")
+        else:
+            app.state.clothsy = ClothsyClient(
+                settings.clothsy_api_key,
+                settings.clothsy_base_url,
+                connect_timeout=settings.provider_connect_timeout_seconds,
+                read_timeout=settings.provider_read_timeout_seconds,
+                write_timeout=settings.provider_write_timeout_seconds,
+                pool_timeout=settings.provider_pool_timeout_seconds,
+                max_attempts=settings.provider_max_attempts,
+                max_elapsed_seconds=settings.provider_max_elapsed_seconds,
+            )
+    try:
+        yield
+    finally:
+        client = getattr(app.state, "clothsy", None)
+        if client is not None:
+            await client.aclose()
+        await close_pool()
 
 
 app = FastAPI(
     title="DigitalFittingRoom API",
-    version="0.3.0",
+    version="0.4.0",
     description="Job-oriented try-on orchestration. Mock provider mode is explicit.",
     lifespan=lifespan,
 )
@@ -57,29 +79,47 @@ app.include_router(router)
 @app.exception_handler(HTTPException)
 async def http_error_handler(_: Request, exc: HTTPException) -> JSONResponse:
     detail = exc.detail
-    message = detail if isinstance(detail, str) else "Request failed"
-    code = {
-        400: "bad_request",
-        401: "unauthorized",
-        403: "forbidden",
-        404: "not_found",
-        409: "conflict",
-        422: "validation_error",
-        429: "rate_limited",
-        503: "service_unavailable",
-    }.get(exc.status_code, "http_error")
+    if (
+        isinstance(detail, dict)
+        and isinstance(detail.get("error"), str)
+        and isinstance(detail.get("code"), str)
+    ):
+        body = detail
+    else:
+        message = detail if isinstance(detail, str) else "Request failed"
+        code = {
+            400: "bad_request",
+            401: "unauthorized",
+            403: "forbidden",
+            404: "not_found",
+            409: "conflict",
+            410: "gone",
+            413: "payload_too_large",
+            422: "validation_error",
+            429: "rate_limited",
+            502: "provider_error",
+            503: "service_unavailable",
+            504: "provider_timeout",
+        }.get(exc.status_code, "http_error")
+        body = {"error": message, "code": code}
     return JSONResponse(
         status_code=exc.status_code,
-        content={"error": message, "code": code},
+        content=body,
         headers=exc.headers,
     )
 
 
 @app.exception_handler(RequestValidationError)
 async def validation_error_handler(_: Request, exc: RequestValidationError) -> JSONResponse:
+    consent_missing = any(error.get("loc", ())[-1:] == ("consent",) for error in exc.errors())
     return JSONResponse(
         status_code=422,
-        content={"error": "Request validation failed", "code": "validation_error"},
+        content={
+            "error": "Explicit consent is required"
+            if consent_missing
+            else "Request validation failed",
+            "code": "CONSENT_REQUIRED" if consent_missing else "VALIDATION_ERROR",
+        },
     )
 
 
@@ -104,7 +144,7 @@ async def ready() -> dict[str, str | int]:
     if not settings.database_url:
         raise HTTPException(
             status_code=503,
-            detail={"status": "degraded", "db": "not_configured"},
+            detail={"error": "DATABASE_URL is not configured", "code": "DATABASE_NOT_CONFIGURED"},
         )
 
     try:
@@ -114,13 +154,13 @@ async def ready() -> dict[str, str | int]:
         logger.exception("Database readiness probe failed")
         raise HTTPException(
             status_code=503,
-            detail={"status": "degraded", "db": "unavailable"},
+            detail={"error": "Database is unavailable", "code": "DATABASE_UNAVAILABLE"},
         ) from exc
 
     if probe != 1:
         raise HTTPException(
             status_code=503,
-            detail={"status": "degraded", "db": "probe_failed"},
+            detail={"error": "Database probe failed", "code": "DATABASE_PROBE_FAILED"},
         )
 
     return {"status": "ok", "db": "connected", "probe": probe}

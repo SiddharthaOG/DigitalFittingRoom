@@ -1,12 +1,25 @@
 from __future__ import annotations
 
+import base64
 import hashlib
 import json
 import logging
+import time
+from datetime import datetime, timedelta, timezone
+from typing import Any
 from uuid import UUID, uuid4
 
-from fastapi import APIRouter, Header, HTTPException, status
+from fastapi import APIRouter, Header, HTTPException, Request, status
 
+from app.clothsy import (
+    ClothsyClient,
+    ProviderError,
+    ProviderMalformedResponse,
+    ProviderRateLimited,
+    ProviderRejected,
+    ProviderTimeout,
+    ProviderUnavailable,
+)
 from app.config import settings
 from app.db import get_pool
 from app.models import (
@@ -14,6 +27,7 @@ from app.models import (
     GarmentResponse,
     LegacySessionCreateRequest,
     LegacyTryOnCreateRequest,
+    ProviderStatus,
     SessionCreateRequest,
     SessionCreateResponse,
     TryOnCreateRequest,
@@ -24,8 +38,67 @@ from app.models import (
 logger = logging.getLogger("dfr.routes")
 router = APIRouter()
 
+TERMINAL_PROVIDER_STATUSES = {"completed", "failed", "timed_out"}
+PROVIDER_TO_DB_STATUS = {
+    "queued": "queued",
+    "processing": "processing",
+    "completed": "done",
+    "failed": "failed",
+    "timed_out": "expired",
+}
+DB_TO_PROVIDER_STATUS = {
+    "queued": "queued",
+    "processing": "processing",
+    "done": "completed",
+    "completed": "completed",
+    "failed": "failed",
+    "expired": "timed_out",
+    "timed_out": "timed_out",
+}
+
+
+def _error(code: str, message: str, http_status: int) -> None:
+    raise HTTPException(
+        status_code=http_status,
+        detail={"error": message, "code": code},
+    )
+
+
+def _provider(request: Request) -> ClothsyClient:
+    client = getattr(request.app.state, "clothsy", None)
+    if client is None:
+        _error(
+            "PROVIDER_NOT_CONFIGURED",
+            "Real-provider mode requires CLOTHSY_API_KEY and CLOTHSY_BASE_URL; no mock fallback.",
+            503,
+        )
+    return client
+
+
+def _provider_error(exc: ProviderError) -> None:
+    if isinstance(exc, ProviderRateLimited):
+        _error(
+            "PROVIDER_RATE_LIMITED",
+            f"Clothsy rate limited the request; retry after {exc.retry_after or 1:.1f}s.",
+            429,
+        )
+    if isinstance(exc, ProviderTimeout):
+        _error("PROVIDER_TIMEOUT", str(exc), 504)
+    if isinstance(exc, ProviderUnavailable):
+        _error("PROVIDER_UNAVAILABLE", str(exc), 503)
+    if isinstance(exc, ProviderMalformedResponse):
+        _error("PROVIDER_BAD_RESPONSE", str(exc), 502)
+    if isinstance(exc, ProviderRejected):
+        _error("PROVIDER_REJECTED", str(exc), 502)
+    _error("PROVIDER_ERROR", str(exc), 502)
+
 
 def _fit_payload(value: object) -> FitAssessment:
+    if isinstance(value, str):
+        try:
+            value = json.loads(value)
+        except ValueError:
+            value = None
     if not isinstance(value, dict):
         return FitAssessment(
             status="insufficient_data",
@@ -35,24 +108,143 @@ def _fit_payload(value: object) -> FitAssessment:
     return FitAssessment.model_validate(value)
 
 
+def _decode_image_payload(value: str) -> tuple[bytes, str]:
+    encoded = value.split(",", 1)[1] if value.startswith("data:") and "," in value else value
+    try:
+        image_bytes = base64.b64decode(encoded, validate=True)
+    except (ValueError, base64.binascii.Error) as exc:
+        _error("INVALID_IMAGE", "The supplied image is not valid base64.", 422)
+        raise AssertionError("unreachable") from exc
+    if not image_bytes:
+        _error("INVALID_IMAGE", "The supplied image is empty.", 422)
+    if len(image_bytes) > settings.image_max_bytes:
+        _error("IMAGE_TOO_LARGE", "The supplied image exceeds the configured size limit.", 413)
+    return image_bytes, base64.b64encode(image_bytes).decode("ascii")
+
+
+def _response_status(row: Any) -> ProviderStatus:
+    raw = row["provider_status"]
+    if raw in {"queued", "processing", "completed", "failed", "timed_out"}:
+        return raw
+    db_status = row["status"]
+    return DB_TO_PROVIDER_STATUS.get(db_status, "queued")
+
+
+def _create_response(tryon_id: UUID, provider_status: ProviderStatus) -> TryOnCreateResponse:
+    return TryOnCreateResponse(
+        tryon_id=tryon_id,
+        provider_status=provider_status,
+        status_url=f"/tryons/{tryon_id}",
+    )
+
+
+async def _upload_person_image(
+    request: Request,
+    pool: Any,
+    image_hash: str,
+    image_base64: str,
+) -> tuple[str, datetime, datetime, int]:
+    uploaded_at = datetime.now(timezone.utc)
+    expires_at = uploaded_at + timedelta(hours=settings.provider_image_ttl_hours)
+
+    if settings.use_mock_clothsy:
+        return f"mock-person-{image_hash[:24]}", uploaded_at, expires_at, 0
+
+    client = _provider(request)
+    async with pool.acquire() as connection:
+        cached = await connection.fetchrow(
+            """
+            SELECT provider_image_id, uploaded_at, expires_at
+            FROM provider_image_cache
+            WHERE image_kind = 'person' AND image_hash = $1
+              AND expires_at > NOW() + INTERVAL '5 minutes'
+            """,
+            image_hash,
+        )
+    if cached is not None:
+        return (
+            cached["provider_image_id"],
+            cached["uploaded_at"],
+            cached["expires_at"],
+            0,
+        )
+
+    started = time.perf_counter()
+    try:
+        image_id = await client.upload_image(image_base64, "person")
+    except ProviderError as exc:
+        _provider_error(exc)
+        raise AssertionError("unreachable") from exc
+    upload_ms = int((time.perf_counter() - started) * 1000)
+    uploaded_at = datetime.now(timezone.utc)
+    expires_at = uploaded_at + timedelta(hours=settings.provider_image_ttl_hours)
+    async with pool.acquire() as connection:
+        await connection.execute(
+            """
+            INSERT INTO provider_image_cache (
+                image_kind, image_hash, provider_image_id, uploaded_at, expires_at
+            )
+            VALUES ('person', $1, $2, $3, $4)
+            ON CONFLICT (image_kind, image_hash) DO UPDATE
+            SET provider_image_id = EXCLUDED.provider_image_id,
+                uploaded_at = EXCLUDED.uploaded_at,
+                expires_at = EXCLUDED.expires_at
+            """,
+            image_hash,
+            image_id,
+            uploaded_at,
+            expires_at,
+        )
+    return image_id, uploaded_at, expires_at, upload_ms
+
+
 @router.post(
     "/sessions",
     response_model=SessionCreateResponse,
     status_code=status.HTTP_201_CREATED,
 )
-async def create_session(payload: SessionCreateRequest) -> SessionCreateResponse:
-    # Mock mode stores only a provider-like reference, never the uploaded image.
-    image_id = f"mock-image-{uuid4().hex}"
+async def create_session(payload: SessionCreateRequest, request: Request) -> SessionCreateResponse:
+    if payload.consent is not True:
+        _error("CONSENT_REQUIRED", "Explicit consent is required before image upload.", 400)
+    image_bytes, encoded_image = _decode_image_payload(payload.person_image_base64)
+    image_hash = hashlib.sha256(image_bytes).hexdigest()
     pool = get_pool()
+    try:
+        image_id, uploaded_at, provider_expires_at, upload_ms = await _upload_person_image(
+            request,
+            pool,
+            image_hash,
+            encoded_image,
+        )
+    except ProviderError as exc:
+        _provider_error(exc)
+        raise AssertionError("unreachable") from exc
+
+    expires_at = datetime.now(timezone.utc) + timedelta(hours=settings.session_ttl_hours)
     async with pool.acquire() as connection:
         row = await connection.fetchrow(
             """
-            INSERT INTO sessions (person_image_id, consent, expires_at)
-            VALUES ($1, TRUE, NOW() + INTERVAL '24 hours')
+            INSERT INTO sessions (
+                person_image_id, consent, expires_at, person_image_hash,
+                person_image_uploaded_at, person_image_expires_at
+            )
+            VALUES ($1, TRUE, $2, $3, $4, $5)
             RETURNING id, expires_at
             """,
             image_id,
+            expires_at,
+            image_hash,
+            uploaded_at,
+            provider_expires_at,
         )
+    logger.info(
+        "session_created",
+        extra={
+            "session_id": str(row["id"]),
+            "upload_ms": upload_ms,
+            "mocked": settings.use_mock_clothsy,
+        },
+    )
     return SessionCreateResponse(session_id=row["id"], expires_at=row["expires_at"])
 
 
@@ -79,6 +271,218 @@ async def list_garments() -> list[GarmentResponse]:
     ]
 
 
+async def _reserve_tryon(
+    connection: Any,
+    payload: TryOnCreateRequest,
+    garment: Any,
+    fingerprint: str,
+) -> tuple[UUID, bool, Any]:
+    existing = await connection.fetchrow(
+        """
+        SELECT id, request_fingerprint, provider_tryon_id, provider_status,
+               provider_submission_state, status
+        FROM tryon_results
+        WHERE idempotency_key = $1
+        """,
+        payload.idempotency_key,
+    )
+    if existing is not None:
+        if existing["request_fingerprint"] != fingerprint:
+            _error(
+                "IDEMPOTENCY_CONFLICT",
+                "Idempotency key was already used for a different request.",
+                409,
+            )
+        return existing["id"], False, existing
+
+    mock_provider_id = f"mock-tryon-{uuid4().hex}" if settings.use_mock_clothsy else None
+    initial_status = "processing" if settings.use_mock_clothsy else "queued"
+    initial_provider_status = "processing" if settings.use_mock_clothsy else "queued"
+    initial_submission_state = "submitted" if settings.use_mock_clothsy else "pending"
+    row = await connection.fetchrow(
+        """
+        INSERT INTO tryon_results (
+            session_id, garment_id, garment_title, provider_tryon_id,
+            idempotency_key, request_fingerprint, status, fit_payload,
+            provider_status, provider_submission_state, provider_submission_attempts,
+            provider_submitted_at
+        )
+        VALUES (
+            $1, $2, $3, $4, $5, $6, $7, $8::jsonb,
+            $9, $10, $11, $12
+        )
+        ON CONFLICT (idempotency_key) DO NOTHING
+        RETURNING id, request_fingerprint, provider_tryon_id, provider_status,
+                  provider_submission_state, status
+        """,
+        payload.session_id,
+        payload.garment_id,
+        garment["title"],
+        mock_provider_id,
+        payload.idempotency_key,
+        fingerprint,
+        initial_status,
+        json.dumps(
+            {
+                "status": "insufficient_data",
+                "overall_score": None,
+                "confidence": "insufficient_data",
+                "recommended_size": None,
+                "reason": "No verified body measurements and garment size chart supplied.",
+                "zones": [],
+            }
+        ),
+        initial_provider_status,
+        initial_submission_state,
+        1 if settings.use_mock_clothsy else 0,
+        datetime.now(timezone.utc) if settings.use_mock_clothsy else None,
+    )
+    if row is not None:
+        return row["id"], True, row
+
+    existing = await connection.fetchrow(
+        """
+        SELECT id, request_fingerprint, provider_tryon_id, provider_status,
+               provider_submission_state, status
+        FROM tryon_results
+        WHERE idempotency_key = $1
+        """,
+        payload.idempotency_key,
+    )
+    if existing is None or existing["request_fingerprint"] != fingerprint:
+        _error("IDEMPOTENCY_CONFLICT", "Idempotency key could not be reserved.", 409)
+    return existing["id"], False, existing
+
+
+async def _submit_real_tryon(
+    request: Request,
+    pool: Any,
+    tryon_id: UUID,
+    payload: TryOnCreateRequest,
+    session: Any,
+    garment: Any,
+    existing_state: str,
+) -> ProviderStatus:
+    if existing_state not in {"pending", "unknown", "submitting"}:
+        async with pool.acquire() as connection:
+            row = await connection.fetchrow(
+                "SELECT provider_status FROM tryon_results WHERE id = $1",
+                tryon_id,
+            )
+        if row is None:
+            return "queued"
+        return _response_status({"status": "queued", "provider_status": row["provider_status"]})
+
+    async with pool.acquire() as connection:
+        claimed = await connection.fetchrow(
+            """
+            UPDATE tryon_results
+            SET provider_submission_state = 'submitting',
+                provider_submission_attempts = provider_submission_attempts + 1,
+                updated_at = NOW(),
+                last_error_code = NULL
+            WHERE id = $1
+              AND (
+                  provider_submission_state IN ('pending', 'unknown')
+                  OR (
+                      provider_submission_state = 'submitting'
+                      AND updated_at <= NOW() - INTERVAL '2 minutes'
+                  )
+              )
+            RETURNING provider_submission_attempts
+            """,
+            tryon_id,
+        )
+    if claimed is None:
+        async with pool.acquire() as connection:
+            row = await connection.fetchrow(
+                "SELECT provider_status FROM tryon_results WHERE id = $1",
+                tryon_id,
+            )
+        if row is None:
+            return "queued"
+        return _response_status({"status": "queued", "provider_status": row["provider_status"]})
+
+    client = _provider(request)
+    started = time.perf_counter()
+    try:
+        provider_id = await client.create_tryon(
+            session["person_image_id"],
+            garment["provider_image_id"],
+            garment["title"],
+            consent=True,
+            idempotency_key=payload.idempotency_key,
+        )
+    except ProviderRateLimited as exc:
+        async with pool.acquire() as connection:
+            await connection.execute(
+                """
+                UPDATE tryon_results
+                SET provider_submission_state = 'pending',
+                    provider_status = 'queued', status = 'queued',
+                    last_error_code = 'PROVIDER_RATE_LIMITED', updated_at = NOW()
+                WHERE id = $1
+                """,
+                tryon_id,
+            )
+        _provider_error(exc)
+        raise AssertionError("unreachable") from exc
+    except (ProviderTimeout, ProviderUnavailable):
+        # Submission outcome is uncertain. Keep the app job/key durable and recover
+        # by replaying the same request with the same provider idempotency key.
+        async with pool.acquire() as connection:
+            await connection.execute(
+                """
+                UPDATE tryon_results
+                SET provider_submission_state = 'unknown',
+                    provider_status = 'queued', status = 'queued',
+                    last_error_code = 'PROVIDER_OUTCOME_UNKNOWN', updated_at = NOW()
+                WHERE id = $1
+                """,
+                tryon_id,
+            )
+        logger.warning(
+            "provider_tryon_submission_outcome_unknown", extra={"tryon_id": str(tryon_id)}
+        )
+        return "queued"
+    except ProviderError as exc:
+        async with pool.acquire() as connection:
+            await connection.execute(
+                """
+                UPDATE tryon_results
+                SET provider_submission_state = 'failed',
+                    provider_status = 'failed', status = 'failed',
+                    last_error_code = 'PROVIDER_REJECTED',
+                    completed_at = NOW(), updated_at = NOW()
+                WHERE id = $1
+                """,
+                tryon_id,
+            )
+        _provider_error(exc)
+        raise AssertionError("unreachable") from exc
+
+    tryon_ms = int((time.perf_counter() - started) * 1000)
+    async with pool.acquire() as connection:
+        await connection.execute(
+            """
+            UPDATE tryon_results
+            SET provider_tryon_id = $2,
+                provider_status = 'processing',
+                provider_submission_state = 'submitted',
+                provider_submitted_at = NOW(),
+                status = 'processing',
+                tryon_ms = $3,
+                last_error_code = NULL,
+                updated_at = NOW()
+            WHERE id = $1
+            """,
+            tryon_id,
+            provider_id,
+            tryon_ms,
+        )
+    return "processing"
+
+
 @router.post(
     "/tryons",
     response_model=TryOnCreateResponse,
@@ -86,10 +490,74 @@ async def list_garments() -> list[GarmentResponse]:
 )
 async def create_tryon(
     payload: TryOnCreateRequest,
+    request: Request,
     idempotency_header: str | None = Header(default=None, alias="Idempotency-Key"),
 ) -> TryOnCreateResponse:
+    if payload.consent is not True:
+        _error("CONSENT_REQUIRED", "Explicit consent is required before creating a try-on.", 400)
     if idempotency_header and idempotency_header != payload.idempotency_key:
-        raise HTTPException(status_code=400, detail="Idempotency key mismatch")
+        _error("IDEMPOTENCY_KEY_MISMATCH", "Header and body idempotency keys must match.", 400)
+
+    pool = get_pool()
+    async with pool.acquire() as connection:
+        session = await connection.fetchrow(
+            """
+            SELECT id, person_image_id, consent, expires_at,
+                   person_image_expires_at, upload_ms
+            FROM sessions
+            WHERE id = $1
+            """,
+            payload.session_id,
+        )
+        if session is None:
+            _error("SESSION_NOT_FOUND", "Session was not found.", 404)
+        if session["consent"] is not True:
+            _error("CONSENT_REQUIRED", "Session does not have recorded consent.", 403)
+        if session["expires_at"] <= datetime.now(timezone.utc):
+            _error("SESSION_EXPIRED", "Session has expired.", 410)
+
+        garment = await connection.fetchrow(
+            """
+            SELECT garment_id, title, provider_image_id,
+                   provider_image_uploaded_at, provider_image_expires_at
+            FROM garments
+            WHERE garment_id = $1 AND active = TRUE
+            """,
+            payload.garment_id,
+        )
+        if garment is None:
+            _error("GARMENT_NOT_FOUND", "Garment is not present in the active catalogue.", 404)
+        # The payload title is only part of the idempotency fingerprint.
+        # The catalogue title is stored and is the only title sent to Clothsy.
+
+        if not settings.use_mock_clothsy:
+            _provider(request)
+            safe_expiry = datetime.now(timezone.utc) + timedelta(
+                seconds=settings.provider_image_expiry_safety_seconds
+            )
+            if (
+                not garment["provider_image_id"]
+                or garment["provider_image_uploaded_at"] is None
+                or garment["provider_image_expires_at"] is None
+                or garment["provider_image_expires_at"] <= safe_expiry
+            ):
+                _error(
+                    "GARMENT_IMAGE_NOT_READY",
+                    (
+                        "This garment has no verified, unexpired Clothsy image ID. "
+                        "Upload it through Clothsy POST /images and update the catalogue metadata."
+                    ),
+                    503,
+                )
+            if (
+                not session["person_image_expires_at"]
+                or session["person_image_expires_at"] <= safe_expiry
+            ):
+                _error(
+                    "PERSON_IMAGE_EXPIRED",
+                    "The uploaded person image reference has expired. Create a new session.",
+                    410,
+                )
 
     fingerprint = hashlib.sha256(
         json.dumps(
@@ -97,152 +565,110 @@ async def create_tryon(
                 "session_id": str(payload.session_id),
                 "garment_id": payload.garment_id,
                 "garment_title": payload.garment_title,
-                "consent": payload.consent,
+                "consent": True,
             },
             sort_keys=True,
             separators=(",", ":"),
         ).encode("utf-8")
     ).hexdigest()
 
-    pool = get_pool()
     async with pool.acquire() as connection:
-        session = await connection.fetchrow(
-            """
-            SELECT person_image_id
-            FROM sessions
-            WHERE id = $1 AND consent = TRUE AND expires_at > NOW()
-            """,
-            payload.session_id,
-        )
-        if session is None:
-            raise HTTPException(status_code=404, detail="Session not found or expired")
-
-        garment = await connection.fetchrow(
-            """
-            SELECT provider_image_id
-            FROM garments
-            WHERE garment_id = $1 AND active = TRUE
-            """,
-            payload.garment_id,
-        )
-        if garment is None:
-            raise HTTPException(status_code=404, detail="Garment not found")
-
-        existing = await connection.fetchrow(
-            """
-            SELECT id, request_fingerprint
-            FROM tryon_results
-            WHERE idempotency_key = $1
-            """,
-            payload.idempotency_key,
-        )
-        if existing:
-            if existing["request_fingerprint"] != fingerprint:
-                raise HTTPException(
-                    status_code=409,
-                    detail="Idempotency key was already used for a different request",
-                )
-            return TryOnCreateResponse(
-                tryon_id=existing["id"],
-                provider_status="processing",
-                status_url=f"/tryons/{existing['id']}",
-            )
-
-        # The provider ID is persisted atomically with the job before returning.
-        # This mock adapter is deliberately explicit; real provider calls are a
-        # separate B2 change and must not silently fall back here.
-        provider_tryon_id = f"mock-tryon-{uuid4().hex}"
-        row = await connection.fetchrow(
-            """
-            INSERT INTO tryon_results (
-                session_id, garment_id, garment_title, provider_tryon_id,
-                idempotency_key, request_fingerprint, status, fit_payload
-            )
-            VALUES ($1, $2, $3, $4, $5, $6, 'processing', $7::jsonb)
-            ON CONFLICT (idempotency_key) DO NOTHING
-            RETURNING id
-            """,
-            payload.session_id,
-            payload.garment_id,
-            payload.garment_title,
-            provider_tryon_id,
-            payload.idempotency_key,
+        tryon_id, _created, existing = await _reserve_tryon(
+            connection,
+            payload,
+            garment,
             fingerprint,
-            json.dumps(
-                {
-                    "status": "insufficient_data",
-                    "overall_score": None,
-                    "confidence": "insufficient_data",
-                    "recommended_size": None,
-                    "reason": "No verified body measurements and garment size chart supplied.",
-                    "zones": [],
-                }
-            ),
         )
-        if row is None:
-            # Handles concurrent requests that raced on the unique idempotency key.
-            existing = await connection.fetchrow(
-                """
-                SELECT id, request_fingerprint
-                FROM tryon_results
-                WHERE idempotency_key = $1
-                """,
-                payload.idempotency_key,
-            )
-            if existing["request_fingerprint"] != fingerprint:
-                raise HTTPException(status_code=409, detail="Idempotency key conflict")
-            tryon_id = existing["id"]
-        else:
-            tryon_id = row["id"]
 
-    return TryOnCreateResponse(
-        tryon_id=tryon_id,
-        provider_status="processing",
-        status_url=f"/tryons/{tryon_id}",
+    if settings.use_mock_clothsy:
+        return _create_response(tryon_id, _response_status(existing))
+    if existing["provider_tryon_id"]:
+        return _create_response(tryon_id, _response_status(existing))
+
+    provider_status = await _submit_real_tryon(
+        request,
+        pool,
+        tryon_id,
+        payload,
+        session,
+        garment,
+        existing["provider_submission_state"],
     )
+    return _create_response(tryon_id, provider_status)
 
 
 @router.get("/tryons/{tryon_id}", response_model=TryOnStatusResponse)
-async def get_tryon(tryon_id: UUID) -> TryOnStatusResponse:
-    async with get_pool().acquire() as connection:
+async def get_tryon(tryon_id: UUID, request: Request) -> TryOnStatusResponse:
+    pool = get_pool()
+    async with pool.acquire() as connection:
         row = await connection.fetchrow(
             """
-            SELECT id, status, result_url, fit_payload, created_at, completed_at,
-                   upload_ms, tryon_ms, poll_total_ms, end_to_end_ms
+            SELECT id, status, provider_status, provider_tryon_id, result_url,
+                   fit_payload, created_at, completed_at, upload_ms, tryon_ms,
+                   poll_total_ms, end_to_end_ms
             FROM tryon_results
             WHERE id = $1
             """,
             tryon_id,
         )
-        if row is None:
-            raise HTTPException(status_code=404, detail="Try-on not found")
+    if row is None:
+        _error("TRYON_NOT_FOUND", "Try-on job was not found.", 404)
 
-        # Deterministic mock completion, scoped to this job ID (never latest session job).
+    provider_status = _response_status(row)
+    result_url = row["result_url"]
+    poll_ms = 0
+
+    if settings.use_mock_clothsy:
         if row["status"] == "processing":
-            completed = await connection.fetchrow(
+            completed = await _complete_mock_job(pool, tryon_id)
+            if completed is not None:
+                row = {**dict(row), **dict(completed)}
+                provider_status = "completed"
+                result_url = row["result_url"]
+    elif (
+        provider_status in {"queued", "processing"}
+        and row["provider_tryon_id"]
+        and not str(row["provider_tryon_id"]).startswith("mock-")
+    ):
+        client = _provider(request)
+        started = time.perf_counter()
+        try:
+            provider_result = await client.get_tryon(row["provider_tryon_id"])
+        except ProviderError as exc:
+            _provider_error(exc)
+            raise AssertionError("unreachable") from exc
+        poll_ms = int((time.perf_counter() - started) * 1000)
+        provider_status = provider_result["status"]
+        result_url = provider_result["result_url"]
+        db_status = PROVIDER_TO_DB_STATUS[provider_status]
+        async with pool.acquire() as connection:
+            updated = await connection.fetchrow(
                 """
                 UPDATE tryon_results
-                SET status = 'done',
-                    result_url = 'https://mock.com/img.jpg',
-                    completed_at = NOW(),
-                    end_to_end_ms = GREATEST(
-                        0, (EXTRACT(EPOCH FROM (NOW() - created_at)) * 1000)::INTEGER
-                    )
+                SET provider_status = $2, status = $3, result_url = $4,
+                    poll_total_ms = COALESCE(poll_total_ms, 0) + $5,
+                    completed_at = CASE WHEN $2 IN ('completed', 'failed', 'timed_out')
+                        THEN NOW() ELSE completed_at END,
+                    end_to_end_ms = CASE WHEN $2 IN ('completed', 'failed', 'timed_out')
+                        THEN GREATEST(0, (EXTRACT(EPOCH FROM (NOW() - created_at)) * 1000)::INTEGER)
+                        ELSE end_to_end_ms END,
+                    updated_at = NOW()
                 WHERE id = $1
-                  AND status = 'processing'
-                  AND created_at <= NOW() - INTERVAL '5 seconds'
-                RETURNING status, result_url, fit_payload, created_at, completed_at,
-                          upload_ms, tryon_ms, poll_total_ms, end_to_end_ms
+                RETURNING fit_payload, created_at, completed_at, upload_ms,
+                          tryon_ms, poll_total_ms, end_to_end_ms
                 """,
                 tryon_id,
+                provider_status,
+                db_status,
+                result_url,
+                poll_ms,
             )
-            if completed:
-                row = {"id": row["id"], **dict(completed)}
+        row = {**dict(row), **dict(updated)}
 
     return TryOnStatusResponse(
         tryon_id=row["id"],
-        status=row["status"],
-        result_url=row["result_url"],
+        status=provider_status,
+        result_url=result_url,
         fit=_fit_payload(row["fit_payload"]),
         created_at=row["created_at"],
         completed_at=row["completed_at"],
@@ -253,8 +679,32 @@ async def get_tryon(tryon_id: UUID) -> TryOnStatusResponse:
     )
 
 
-# Deprecated compatibility routes for the currently deployed frontend.
-# Migrate callers to /sessions, /tryons, and /tryons/{tryon_id}.
+async def _complete_mock_job(pool: Any, tryon_id: UUID) -> Any | None:
+    async with pool.acquire() as connection:
+        return await connection.fetchrow(
+            """
+            UPDATE tryon_results
+            SET status = 'done',
+                provider_status = 'completed',
+                result_url = 'https://mock.com/img.jpg',
+                completed_at = NOW(),
+                end_to_end_ms = GREATEST(
+                    0, (EXTRACT(EPOCH FROM (NOW() - created_at)) * 1000)::INTEGER
+                ),
+                updated_at = NOW()
+            WHERE id = $1
+              AND status = 'processing'
+              AND created_at <= NOW() - ($2 * INTERVAL '1 second')
+            RETURNING status, provider_status, result_url, fit_payload, created_at,
+                      completed_at, upload_ms, tryon_ms, poll_total_ms, end_to_end_ms
+            """,
+            tryon_id,
+            settings.mock_tryon_duration_seconds,
+        )
+
+
+# Deprecated compatibility routes for the currently deployed frontend. They are
+# deliberately unavailable whenever real Clothsy mode is enabled.
 
 
 @router.post(
@@ -263,13 +713,11 @@ async def get_tryon(tryon_id: UUID) -> TryOnStatusResponse:
     status_code=status.HTTP_201_CREATED,
 )
 async def legacy_create_session(payload: LegacySessionCreateRequest) -> dict[str, UUID]:
-    """Legacy route kept for the currently deployed frontend; migrate to
-    /sessions, /tryons, /tryons/{tryon_id}.
-    """
+    """Legacy route kept for the currently deployed frontend; migrate to B1 routes."""
     if not settings.use_mock_clothsy:
-        raise HTTPException(status_code=503, detail="Legacy route disabled in real mode")
+        _error("LEGACY_ROUTE_DISABLED", "Legacy route disabled in real mode.", 503)
     if payload.consent is False:
-        raise HTTPException(status_code=403, detail="Explicit consent is required")
+        _error("CONSENT_REQUIRED", "Explicit consent is required.", 403)
     consent = payload.consent is True
     if payload.consent is None:
         logger.warning("Legacy POST /session called without consent; recording consent=false")
@@ -289,15 +737,11 @@ async def legacy_create_session(payload: LegacySessionCreateRequest) -> dict[str
 
 @router.post("/tryon", deprecated=True, status_code=status.HTTP_202_ACCEPTED)
 async def legacy_create_tryon(payload: LegacyTryOnCreateRequest) -> dict[str, str]:
-    """Legacy route kept for the currently deployed frontend; migrate to
-    /sessions, /tryons, /tryons/{tryon_id}.
-    """
+    """Legacy route kept for the currently deployed frontend; migrate to B1 routes."""
     if not settings.use_mock_clothsy:
-        raise HTTPException(status_code=503, detail="Legacy route disabled in real mode")
-    # Missing consent is tolerated only for the old mock-only browser flow. It is
-    # never accepted in real mode, and explicit false is always rejected.
+        _error("LEGACY_ROUTE_DISABLED", "Legacy route disabled in real mode.", 503)
     if payload.consent is False:
-        raise HTTPException(status_code=403, detail="Explicit consent is required")
+        _error("CONSENT_REQUIRED", "Explicit consent is required.", 403)
     legacy_mock_consent = payload.consent is None and settings.use_mock_clothsy
     async with get_pool().acquire() as connection:
         session = await connection.fetchrow(
@@ -310,19 +754,16 @@ async def legacy_create_tryon(payload: LegacyTryOnCreateRequest) -> dict[str, st
             legacy_mock_consent,
         )
         if session is None:
-            raise HTTPException(status_code=404, detail="Session not found or expired")
+            _error("SESSION_NOT_FOUND", "Session not found or expired.", 404)
         garment = await connection.fetchrow(
-            """
-            SELECT title FROM garments
-            WHERE garment_id = $1 AND active = TRUE
-            """,
+            "SELECT title FROM garments WHERE garment_id = $1 AND active = TRUE",
             payload.garment_id,
         )
         if garment is None:
-            raise HTTPException(status_code=404, detail="Garment not found")
-        job_idempotency_key = f"legacy-{uuid4().hex}"
+            _error("GARMENT_NOT_FOUND", "Garment not found.", 404)
+        job_key = f"legacy-{uuid4().hex}"
         fingerprint = hashlib.sha256(
-            f"{payload.session_id}:{payload.garment_id}:{job_idempotency_key}".encode("utf-8")
+            f"{payload.session_id}:{payload.garment_id}:{job_key}".encode("utf-8")
         ).hexdigest()
         await connection.execute(
             """
@@ -336,26 +777,21 @@ async def legacy_create_tryon(payload: LegacyTryOnCreateRequest) -> dict[str, st
             payload.garment_id,
             garment["title"],
             f"mock-tryon-{uuid4().hex}",
-            job_idempotency_key,
+            job_key,
             fingerprint,
         )
     return {"status": "processing"}
 
 
-@router.get(
-    "/tryon/{session_id}/status",
-    deprecated=True,
-    response_model_exclude_none=False,
-)
+@router.get("/tryon/{session_id}/status", deprecated=True)
 async def legacy_get_tryon_status(session_id: UUID) -> dict[str, object]:
-    """Legacy route kept for the currently deployed frontend; migrate to
-    /sessions, /tryons, /tryons/{tryon_id}.
-    """
+    """Legacy status response retained for the pre-B1 frontend."""
     async with get_pool().acquire() as connection:
         row = await connection.fetchrow(
             """
             UPDATE tryon_results
-            SET status = 'done', result_url = 'https://mock.com/img.jpg', completed_at = NOW()
+            SET status = 'done', provider_status = 'completed',
+                result_url = 'https://mock.com/img.jpg', completed_at = NOW()
             WHERE id = (
                 SELECT id FROM tryon_results
                 WHERE session_id = $1
@@ -377,6 +813,5 @@ async def legacy_get_tryon_status(session_id: UUID) -> dict[str, object]:
                 session_id,
             )
     if row is None:
-        raise HTTPException(status_code=404, detail="Try-on not found")
-    # The old response shape is preserved, but fabricated fit precision is not.
+        _error("TRYON_NOT_FOUND", "Try-on not found.", 404)
     return {"status": row["status"], "result_url": row["result_url"], "fit_score": None}
