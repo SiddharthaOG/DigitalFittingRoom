@@ -14,6 +14,7 @@ class Settings(BaseSettings):
     database_url: str = ""
     clothsy_api_key: str = ""
     use_mock_clothsy: bool = True
+    mock_result_url: str = "https://digital-fitting-room.vercel.app/editorial/mock-tryon-result.webp"
     cors_origins: list[str] = [
         "https://digital-fitting-room.vercel.app",
         "https://digital-fitting-room-siddharthaog.vercel.app",
