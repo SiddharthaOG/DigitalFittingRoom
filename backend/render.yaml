@@ -11,6 +11,8 @@ services:
         sync: false
       - key: CLOTHSY_API_KEY
         sync: false
+      - key: CLOTHSY_BASE_URL
+        sync: false
       - key: USE_MOCK_CLOTHSY
         value: "true"
       - key: CORS_ORIGINS
