@@ -7,6 +7,7 @@ import {
   type ConciergeSuggestedAction,
 } from "../lib/concierge";
 import { acquireScrollLock } from "../lib/scrollLock";
+import type { FitPayload } from "../types/api";
 import { ScrambleText } from "./ScrambleText";
 
 const QUICK_REPLIES = ["Why this score?", "Try another size", "What fabric is this?"] as const;
@@ -19,9 +20,13 @@ type Message = {
   action?: ConciergeSuggestedAction;
 };
 
-export function FitConciergePanel({ garmentId, fitScore, onClose }: {
+export function FitConciergePanel({ garmentId, fitScore, selectedSize = "", fit = null, sessionId = null, onClose }: {
   garmentId: string;
+  /** @deprecated Use fit.overall_score. */
   fitScore: number | null;
+  selectedSize?: string;
+  fit?: FitPayload | null;
+  sessionId?: string | null;
   onClose: () => void;
 }) {
   const panelRef = useRef<HTMLElement>(null);
@@ -114,8 +119,9 @@ export function FitConciergePanel({ garmentId, fitScore, onClose }: {
       const response = await askFitConcierge({
         question: trimmed,
         garment_id: garmentId,
-        selected_size: "M",
-        fit: { overall_score: fitScore ?? undefined },
+        selected_size: selectedSize,
+        fit: fit ?? { overall_score: fitScore },
+        session_id: sessionId ?? undefined,
       }, controller.signal);
       if (!mountedRef.current) return;
       setMessages((current) => [...current, {
@@ -160,8 +166,12 @@ export function FitConciergePanel({ garmentId, fitScore, onClose }: {
         </header>
 
         <div className="concierge-panel__study">
-          <span>EVERYDAY TEE / SIZE M</span>
-          <span>{fitScore === null ? "FIT SCORE / NOT YET GENERATED" : `ESTIMATED FIT / ${fitScore}%`}</span>
+          <span>{garmentId || "GARMENT"} / SIZE {selectedSize || "NOT SELECTED"}</span>
+          <span>
+            {(fit?.overall_score ?? fitScore) === null
+              ? fit?.status === "insufficient_data" || fit?.confidence === "insufficient_data" ? "FIT / INSUFFICIENT DATA" : "FIT SCORE / NOT YET GENERATED"
+              : `ESTIMATED FIT / ${fit?.overall_score ?? fitScore}%`}
+          </span>
         </div>
 
         <div ref={threadRef} className="concierge-thread" aria-live="polite" aria-busy={busy}>
