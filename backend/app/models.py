@@ -60,6 +60,7 @@ class GarmentResponse(BaseModel):
     title: str
     image_url: str | None = None
     sizes: list[str] = Field(default_factory=list)
+    size_chart: dict[str, object] = Field(default_factory=dict)
     style_tag: str | None = None
 
 

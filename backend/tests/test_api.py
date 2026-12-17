@@ -37,6 +37,10 @@ class MemoryConnection:
                 "image_url": "https://cdn.example/shirt.jpg",
                 "provider_image_id": "clothsy-shirt-1",
                 "sizes": ["S", "M", "L"],
+                "size_chart": {
+                    "unit": "cm",
+                    "sizes": {"S": {"chest": 96}, "M": {"chest": 102}, "L": {"chest": 108}},
+                },
                 "style_tag": "everyday",
             }
         }
@@ -194,6 +198,11 @@ def test_garment_catalogue_is_database_backed(client):
     response = test_client.get("/garments")
     assert response.status_code == 200
     assert response.json()[0]["garment_id"] == "shirt-blue"
+    assert response.json()[0]["sizes"] == ["S", "M", "L"]
+    assert response.json()[0]["size_chart"] == {
+        "unit": "cm",
+        "sizes": {"S": {"chest": 96}, "M": {"chest": 102}, "L": {"chest": 108}},
+    }
     assert "provider_image_id" not in response.json()[0]
 
 
