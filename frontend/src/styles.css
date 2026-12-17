@@ -484,11 +484,14 @@ html.is-loading, html.is-loading body { overflow: hidden; }
   background: #9B3A31;
 }
 
-@media (pointer: fine) {
-  .foundation-shell,
-  .foundation-shell button { cursor: none; }
+@media (pointer: fine) and (prefers-reduced-motion: no-preference) {
+  .site-shell,
+  .site-shell button,
+  .site-shell a,
+  .site-shell label { cursor: none; }
+  .site-shell input { cursor: text; }
 }
-@media (pointer: coarse) {
+@media (pointer: coarse), (prefers-reduced-motion: reduce) {
   .custom-cursor { display: none; }
 }
 @media (max-width: 800px) {

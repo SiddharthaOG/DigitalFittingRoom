@@ -8,10 +8,11 @@ export function CustomCursor() {
   useEffect(() => {
     const cursor = cursorRef.current;
     const label = labelRef.current;
-    if (!cursor || !label || !window.matchMedia("(pointer: fine)").matches || window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    if (!cursor || !label) return;
+    gsap.set(cursor, { x: -100, y: -100, xPercent: -50, yPercent: -50 });
+    if (!window.matchMedia("(pointer: fine)").matches || window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
 
     const dot = cursor.querySelector<HTMLElement>(".cursor-dot");
-    gsap.set(cursor, { x: -100, y: -100, xPercent: -50, yPercent: -50 });
     const moveX = gsap.quickTo(cursor, "x", { duration: 0.18, ease: "power3.out" });
     const moveY = gsap.quickTo(cursor, "y", { duration: 0.18, ease: "power3.out" });
     const width = gsap.quickTo(cursor, "width", { duration: 0.35, ease: "expo.out" });
