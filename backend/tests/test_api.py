@@ -1,3 +1,4 @@
+import json
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime, timedelta
 from uuid import uuid4
@@ -37,10 +38,11 @@ class MemoryConnection:
                 "image_url": "https://cdn.example/shirt.jpg",
                 "provider_image_id": "clothsy-shirt-1",
                 "sizes": ["S", "M", "L"],
-                "size_chart": {
+                # asyncpg returns JSON/JSONB as encoded text unless a codec is registered.
+                "size_chart": json.dumps({
                     "unit": "cm",
                     "sizes": {"S": {"chest": 96}, "M": {"chest": 102}, "L": {"chest": 108}},
-                },
+                }),
                 "style_tag": "everyday",
             }
         }

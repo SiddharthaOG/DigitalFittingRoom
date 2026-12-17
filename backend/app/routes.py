@@ -25,6 +25,13 @@ logger = logging.getLogger("dfr.routes")
 router = APIRouter()
 
 
+def _json_object(value: object) -> dict[str, object]:
+    """Normalize asyncpg JSON/JSONB values to a Python object."""
+    if isinstance(value, (str, bytes, bytearray)):
+        value = json.loads(value)
+    return value if isinstance(value, dict) else {}
+
+
 def _fit_payload(value: object) -> FitAssessment:
     if not isinstance(value, dict):
         return FitAssessment(
@@ -73,7 +80,7 @@ async def list_garments() -> list[GarmentResponse]:
             title=row["title"],
             image_url=row["image_url"],
             sizes=row["sizes"] or [],
-            size_chart=row["size_chart"] or {},
+            size_chart=_json_object(row["size_chart"]),
             style_tag=row["style_tag"],
         )
         for row in rows
