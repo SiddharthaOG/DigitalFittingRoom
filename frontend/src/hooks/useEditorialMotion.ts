@@ -27,8 +27,9 @@ export function useEditorialMotion({ root, heroViewport, bodyViewport }: MotionR
     lenisRef.current = lenis;
     const tick = lenis ? (time: number) => lenis.raf(time * 1000) : null;
 
-    const readLagSmoothing = gsap.ticker.lagSmoothing as unknown as () => number;
-    const previousLagSmoothing = readLagSmoothing.call(gsap.ticker);
+    // GSAP exposes lagSmoothing as a setter only. The application otherwise
+    // leaves its documented defaults untouched, so restore those exact values.
+    const previousLagSmoothing = { threshold: 500, adjustedLag: 33 } as const;
     if (lenis && tick) {
       lenis.on("scroll", ScrollTrigger.update);
       gsap.ticker.add(tick);
@@ -54,8 +55,10 @@ export function useEditorialMotion({ root, heroViewport, bodyViewport }: MotionR
     return () => {
       window.removeEventListener("load", refresh);
       morphTrigger?.kill();
-      if (tick) gsap.ticker.remove(tick);
-      gsap.ticker.lagSmoothing(previousLagSmoothing);
+      if (tick) {
+        gsap.ticker.remove(tick);
+        gsap.ticker.lagSmoothing(previousLagSmoothing.threshold, previousLagSmoothing.adjustedLag);
+      }
       lenis?.destroy();
       lenisRef.current = null;
       resetScrollStore();
