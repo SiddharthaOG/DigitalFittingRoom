@@ -46,6 +46,15 @@ class MemoryConnection:
                 "style_tag": "everyday",
             }
         }
+        self.garments["garment-001"] = {
+            "garment_id": "garment-001",
+            "title": "The Everyday Tee",
+            "image_url": "https://cdn.example/tee.webp",
+            "sizes": ["S", "M", "L", "XL"],
+            "size_chart": json.dumps({"unit": "cm", "sizes": {}}),
+            "style_tag": "everyday",
+            "provider_image_id": "clothsy-garment-001",
+        }
         self.jobs = {}
         self.idempotency = {}
 
@@ -123,6 +132,27 @@ class MemoryConnection:
             return self.jobs.get(args[0])
 
         if "UPDATE tryon_results" in query:
+            if "WHERE id = $1" in query:
+                job = self.jobs.get(args[0])
+                if job and job["created_at"] <= datetime.now(UTC) - timedelta(seconds=5):
+                    job["status"] = "done"
+                    job["result_url"] = args[1]
+                    job["completed_at"] = datetime.now(UTC)
+                    return {key: job[key] for key in (
+                        "status", "result_url", "fit_payload", "created_at", "completed_at",
+                        "upload_ms", "tryon_ms", "poll_total_ms", "end_to_end_ms",
+                    )}
+            elif "WHERE id = (" in query:
+                jobs = [job for job in self.jobs.values() if job["session_id"] == args[0]]
+                if jobs:
+                    job = max(jobs, key=lambda item: item["created_at"])
+                    if (
+                        job["status"] == "processing"
+                        and job["created_at"] <= datetime.now(UTC) - timedelta(seconds=5)
+                    ):
+                        job["status"] = "done"
+                        job["result_url"] = args[1]
+                        return {"status": job["status"], "result_url": job["result_url"]}
             return None
 
         raise AssertionError(f"Unexpected SQL: {query}")
@@ -349,3 +379,68 @@ def test_legacy_tryon_is_disabled_in_real_mode(client, monkeypatch):
     )
     assert response.status_code == 503
     assert response.json()["code"] == "service_unavailable"
+
+
+def test_demo_tryon_creates_one_consent_gated_mock_job(client):
+    test_client, connection = client
+    response = test_client.post("/demo/tryon")
+    assert response.status_code == 202, response.text
+    body = response.json()
+    assert body["session_id"]
+    assert body["tryon_id"]
+    session_id = __import__("uuid").UUID(body["session_id"])
+    assert connection.sessions[session_id]["consent"] is True
+    assert len(connection.jobs) == 1
+    job = connection.jobs[__import__("uuid").UUID(body["tryon_id"])]
+    assert job["garment_id"] == "garment-001"
+    assert job["idempotency_key"].startswith("demo-")
+
+
+def test_demo_tryon_is_disabled_outside_mock_mode(client, monkeypatch):
+    test_client, connection = client
+    monkeypatch.setattr(routes.settings, "use_mock_clothsy", False)
+    response = test_client.post("/demo/tryon")
+    assert response.status_code == 503
+    assert connection.sessions == {}
+    assert connection.jobs == {}
+
+
+def test_b1_mock_completion_uses_configured_result_url(client, monkeypatch):
+    test_client, connection = client
+    monkeypatch.setattr(
+        routes.settings,
+        "mock_result_url",
+        "https://digital-fitting-room.vercel.app/editorial/mock-tryon-result.webp",
+    )
+    session = create_session(test_client)
+    created = test_client.post("/tryons", json={
+        "session_id": session["session_id"],
+        "garment_id": "shirt-blue",
+        "garment_title": "Blue shirt",
+        "consent": True,
+        "idempotency_key": "mock-result-url-test-01",
+    }).json()
+    job_id = __import__("uuid").UUID(created["tryon_id"])
+    connection.jobs[job_id]["created_at"] = datetime.now(UTC) - timedelta(seconds=10)
+    result = test_client.get(f"/tryons/{job_id}")
+    assert result.status_code == 200
+    assert result.json()["status"] == "done"
+    assert result.json()["result_url"] == routes.settings.mock_result_url
+
+
+def test_legacy_completion_uses_configured_result_url(client, monkeypatch):
+    test_client, connection = client
+    monkeypatch.setattr(routes.settings, "mock_result_url", "https://assets.example/mock.webp")
+    session = create_session(test_client)
+    created = test_client.post("/tryons", json={
+        "session_id": session["session_id"],
+        "garment_id": "shirt-blue",
+        "garment_title": "Blue shirt",
+        "consent": True,
+        "idempotency_key": "legacy-mock-result-url-01",
+    }).json()
+    job_id = __import__("uuid").UUID(created["tryon_id"])
+    connection.jobs[job_id]["created_at"] = datetime.now(UTC) - timedelta(seconds=10)
+    result = test_client.get(f"/tryon/{session['session_id']}/status")
+    assert result.status_code == 200
+    assert result.json()["result_url"] == routes.settings.mock_result_url

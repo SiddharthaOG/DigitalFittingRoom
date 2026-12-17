@@ -36,6 +36,11 @@ class FitAssessment(BaseModel):
     zones: list[dict[str, object]] = Field(default_factory=list)
 
 
+class DemoTryOnResponse(BaseModel):
+    session_id: UUID
+    tryon_id: UUID
+
+
 class TryOnCreateResponse(BaseModel):
     tryon_id: UUID
     provider_status: Literal["processing"]
