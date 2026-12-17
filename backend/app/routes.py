@@ -61,7 +61,7 @@ async def list_garments() -> list[GarmentResponse]:
     async with get_pool().acquire() as connection:
         rows = await connection.fetch(
             """
-            SELECT garment_id, title, image_url, sizes, style_tag
+            SELECT garment_id, title, image_url, sizes, size_chart, style_tag
             FROM garments
             WHERE active = TRUE
             ORDER BY display_order, title, garment_id
@@ -73,6 +73,7 @@ async def list_garments() -> list[GarmentResponse]:
             title=row["title"],
             image_url=row["image_url"],
             sizes=row["sizes"] or [],
+            size_chart=row["size_chart"] or {},
             style_tag=row["style_tag"],
         )
         for row in rows
