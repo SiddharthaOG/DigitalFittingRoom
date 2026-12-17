@@ -10,6 +10,7 @@ from fastapi import APIRouter, Header, HTTPException, status
 from app.config import settings
 from app.db import get_pool
 from app.models import (
+    DemoTryOnResponse,
     FitAssessment,
     GarmentResponse,
     LegacySessionCreateRequest,
@@ -23,6 +24,13 @@ from app.models import (
 
 logger = logging.getLogger("dfr.routes")
 router = APIRouter()
+
+
+def _json_object(value: object) -> dict[str, object]:
+    """Normalize asyncpg JSON/JSONB values to a Python object."""
+    if isinstance(value, (str, bytes, bytearray)):
+        value = json.loads(value)
+    return value if isinstance(value, dict) else {}
 
 
 def _fit_payload(value: object) -> FitAssessment:
@@ -73,7 +81,7 @@ async def list_garments() -> list[GarmentResponse]:
             title=row["title"],
             image_url=row["image_url"],
             sizes=row["sizes"] or [],
-            size_chart=row["size_chart"] or {},
+            size_chart=_json_object(row["size_chart"]),
             style_tag=row["style_tag"],
         )
         for row in rows
@@ -203,6 +211,36 @@ async def create_tryon(
     )
 
 
+@router.post("/demo/tryon", response_model=DemoTryOnResponse, status_code=status.HTTP_202_ACCEPTED)
+async def create_demo_tryon() -> DemoTryOnResponse:
+    """Create a consented mock session and a try-on for the primary demo garment."""
+    if not settings.use_mock_clothsy:
+        raise HTTPException(status_code=503, detail="Demo endpoint is available only in mock mode")
+
+    session = await create_session(
+        SessionCreateRequest(person_image_base64="ZGVtby1wZXJzb24=", consent=True)
+    )
+    async with get_pool().acquire() as connection:
+        garment = await connection.fetchrow(
+            "SELECT title FROM garments WHERE garment_id = $1 AND active = TRUE",
+            "garment-001",
+        )
+    if garment is None:
+        raise HTTPException(status_code=503, detail="Demo garment is not available")
+
+    tryon = await create_tryon(
+        TryOnCreateRequest(
+            session_id=session.session_id,
+            garment_id="garment-001",
+            garment_title=garment["title"],
+            consent=True,
+            idempotency_key=f"demo-{uuid4().hex}",
+        ),
+        idempotency_header=None,
+    )
+    return DemoTryOnResponse(session_id=session.session_id, tryon_id=tryon.tryon_id)
+
+
 @router.get("/tryons/{tryon_id}", response_model=TryOnStatusResponse)
 async def get_tryon(tryon_id: UUID) -> TryOnStatusResponse:
     async with get_pool().acquire() as connection:
@@ -224,7 +262,7 @@ async def get_tryon(tryon_id: UUID) -> TryOnStatusResponse:
                 """
                 UPDATE tryon_results
                 SET status = 'done',
-                    result_url = 'https://mock.com/img.jpg',
+                    result_url = $2,
                     completed_at = NOW(),
                     end_to_end_ms = GREATEST(
                         0, (EXTRACT(EPOCH FROM (NOW() - created_at)) * 1000)::INTEGER
@@ -236,6 +274,7 @@ async def get_tryon(tryon_id: UUID) -> TryOnStatusResponse:
                           upload_ms, tryon_ms, poll_total_ms, end_to_end_ms
                 """,
                 tryon_id,
+                settings.mock_result_url,
             )
             if completed:
                 row = {"id": row["id"], **dict(completed)}
@@ -356,7 +395,7 @@ async def legacy_get_tryon_status(session_id: UUID) -> dict[str, object]:
         row = await connection.fetchrow(
             """
             UPDATE tryon_results
-            SET status = 'done', result_url = 'https://mock.com/img.jpg', completed_at = NOW()
+            SET status = 'done', result_url = $2, completed_at = NOW()
             WHERE id = (
                 SELECT id FROM tryon_results
                 WHERE session_id = $1
@@ -367,6 +406,7 @@ async def legacy_get_tryon_status(session_id: UUID) -> dict[str, object]:
             RETURNING status, result_url
             """,
             session_id,
+            settings.mock_result_url,
         )
         if row is None:
             row = await connection.fetchrow(
