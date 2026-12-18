@@ -3,7 +3,7 @@
 
 **Cinematic 3D virtual fitting room — garment-to-human particle morph, consent-gated try-on orchestration, honest fit confidence.**
 
-[Live Demo](https://digital-fitting-room.vercel.app) · [Demo Video](VIDEO_URL_PLACEHOLDER) · [Architecture](docs/backend-architecture.md) · [API Contract](docs/api-contract.md)
+[Live Demo](https://digital-fitting-room.vercel.app) · Demo video: pending recording · [Architecture](docs/backend-architecture.md) · [API Contract](docs/api-contract.md)
 
 > **Current release truth (2026-12-18):** Production includes the Stage 2 B1 catalogue, size selection, explicit-consent manual try-on flow, and a one-tap mock demo button. Both paths use the B1 job-oriented API; the demo button uses a bundled synthetic person with server-side pre-granted consent. Clothsy rendering is not live. The displayed result asset is an explicitly labelled mock preview, not a generated garment rendering.
 
@@ -19,7 +19,7 @@ DigitalFittingRoom treats this as a visualization and confidence problem: make t
 
 1. Open the [live experience](https://digital-fitting-room.vercel.app).
 2. Scroll through the garment study and watch the **50,000-point garment-to-human particle transition**.
-3. In Act III, choose **RUN DEMO TRY-ON**. It uses the bundled synthetic demo person and the server-side pre-granted-consent route; no personal photo is uploaded.
+3. In Act III, choose **RUN DEMO TRY-ON**. It uses the bundled synthetic demo person and the server-side pre-granted-consent route; no personal photo is uploaded. The completed mock preview renders inline in the fitting space, with a supplemental result link in the status area.
 4. For the manual path, choose a garment and size, upload your own image, explicitly check the session-only consent box, then choose **CREATE MY FITTING**.
 
 The demo button calls `POST /demo/tryon` and polls `GET /tryons/{tryon_id}`. Do not repeatedly invoke the endpoint: each call creates a new demo session and job. The manual path uses `POST /sessions`, `POST /tryons`, and job polling.
@@ -31,11 +31,16 @@ The UI is the recommended demo path. For a direct API smoke test, exercise the e
 ~~~powershell
 $api = "https://digital-fitting-room-api.onrender.com"
 $demo = Invoke-RestMethod -Method Post -Uri "$api/demo/tryon"
+$deadline = (Get-Date).AddMinutes(3)
 
 do {
   Start-Sleep -Seconds 2
   $job = Invoke-RestMethod -Uri "$api/tryons/$($demo.tryon_id)"
-} while ($job.status -in @("queued", "processing"))
+} while ($job.status -in @("queued", "processing") -and (Get-Date) -lt $deadline)
+
+if ($job.status -in @("queued", "processing")) {
+  throw "Try-on polling timed out after 3 minutes."
+}
 
 $job | ConvertTo-Json -Depth 8
 ~~~
@@ -56,7 +61,7 @@ The live catalogue currently contains two seeded garments. The primary demo item
 | Source | Live GET /garments response |
 | Result asset | /editorial/mock-tryon-result.webp — clearly labelled demo preview |
 
-The size chart is **garment reference data only**. It is not a body measurement, calculated fit score or size recommendation.
+The size chart is **illustrative garment reference data only**. These seeded measurements are demo values, not verified manufacturer specifications, body measurements, a calculated fit score or a size recommendation.
 
 ### B1 job lifecycle
 
@@ -126,7 +131,7 @@ Future provider boundary: verified Clothsy API, server-side only
 
 The visual shell uses two 50,000-point particle systems in the current source. The visual transformation is the narrative centrepiece; it is not evidence that a real provider request or image upload is running during the production page's current interaction.
 
-See [backend architecture](docs/backend-architecture.md), [architecture overview](docs/architecture/overview.md) and [API contract](docs/api-contract.md).
+See [backend architecture](docs/backend-architecture.md), the [aspirational architecture overview](docs/architecture/overview.md) and the current [API contract](docs/api-contract.md).
 
 ## What's real vs mocked
 
@@ -137,8 +142,8 @@ See [backend architecture](docs/backend-architecture.md), [architecture overview
 | Production B1 API | **Real** | Sessions, catalogue, independent try-on job IDs and status polling are deployed. |
 | Neon persistence | **Real** | Production readiness endpoint confirms a database connection; sessions and jobs are stored. |
 | Consent enforcement | **Real on B1 API and deployed UI** | Manual fitting requires explicit consent before session creation and submission; demo consent is created server-side for the disclosed synthetic person. |
-| Idempotency | **Real on B1 API and deployed UI** | Manual try-on sends a stable key per logical attempt; automatic retry reuses that key, and changed payload with the same key conflicts. |
-| Garment size chart | **Real reference data** | Measurements are catalogue data, not body measurements or a fit prediction. |
+| Idempotency | **Real on B1 API and deployed UI** | Each manual attempt sends a stable key; an automatic transport retry reuses that attempt's key and session, while a user-initiated retry creates a fresh key and session. Changed payload with the same key conflicts. |
+| Garment size chart | **Illustrative reference data** | Seeded demo measurements, not verified manufacturer specifications, body measurements or a fit prediction. |
 | Fit confidence | **Honest insufficient_data** | Score and recommended size remain null when verified measurements are unavailable. |
 | One-tap demo endpoint | **Real endpoint, mocked result** | POST /demo/tryon creates a consented synthetic demo session and one mock job. |
 | Result rendering | **Mock** | Result URL serves mock-tryon-result.webp, a labelled preview asset. |
@@ -159,17 +164,22 @@ Use the [field-note template](docs/field-note-template.md) to capture the task, 
 - Deprecated legacy API aliases remain server-side for backward compatibility, but the active production fitting flow uses B1 routes only.
 - Historical mock jobs created before the configurable result asset was introduced may still contain the old https://mock.com/img.jpg URL. New mock completions use the deployed preview asset; historical rows have not been backfilled.
 - There is no persistent user wardrobe or account system in the current release.
+- The `fit_profiles` table exists in the database schema, but the current application code does not read or write fit profiles.
 - The production Playwright suite covers the current manual and demo paths, pointer-interception regression, loader/menu/reduced-motion behavior, and 390px mobile layout; it does not constitute a real Clothsy sandbox test.
 
 ## Tests and quality gates
 
-- **Backend:** GitHub Actions runs Ruff and pytest for the API and health suites.
+<!-- CI_STATUS -->
+
+- **Backend:** GitHub Actions runs Ruff and **26 pytest tests** across API, health and CORS suites.
 - **Frontend:** ESLint, TypeScript project build, and Vite production build.
-- **Browser E2E:** 17 Playwright tests run in Chromium at 1440×900 desktop and 390×844 mobile viewports. Coverage includes loader lifecycle, menu overlay, reduced motion, manual consent/B1 flow, the one-tap demo path, real mouse clicks for the pointer-interception regression, and mobile overflow/tap targets.
+- **Browser E2E:** 21 Playwright tests run in Chromium at 1440×900 desktop and 390×844 mobile viewports. Coverage includes loader lifecycle and stalled-model recovery, menu overlay, reduced motion, manual consent/B1 flow, fresh-attempt manual retry, the one-tap demo path and demo retry, inline demo results, real mouse clicks for the pointer-interception regression, and mobile overflow/tap targets.
 - **CI:** The existing backend/frontend workflow runs on pull requests and pushes to `main` and `develop`; the backend-specific workflow runs for backend changes in pull requests to `main`; the Playwright E2E workflow runs on pull requests and pushes to `main`.
 - **Not covered:** automated accessibility scans, mobile visual snapshot comparison, a live Clothsy sandbox contract run, and end-to-end tests using real user imagery. Production remains on the mock provider.
 
-Run locally:
+### Local setup
+
+Use only a local/test PostgreSQL database and keep `USE_MOCK_CLOTHSY=true`. Install the backend dependencies from `backend/`:
 
 ~~~powershell
 cd backend
@@ -177,12 +187,40 @@ python -m venv .venv
 .\.venv\Scripts\Activate.ps1
 python -m pip install -r requirements.txt
 Copy-Item .env.example .env
-# Set DATABASE_URL for a local/test database; keep USE_MOCK_CLOTHSY=true.
+# Set DATABASE_URL in .env to the local/test database.
+cd ..
+$env:DATABASE_URL = Read-Host "Local/test PostgreSQL connection string"
+~~~
+
+For a **fresh database**, run the canonical schema and seed from the repository root:
+
+~~~powershell
+psql $env:DATABASE_URL -v ON_ERROR_STOP=1 -f backend/schema.sql
+psql $env:DATABASE_URL -v ON_ERROR_STOP=1 -f backend/seed/garments.sql
+~~~
+
+For an **existing pre-B1 database instead**, apply migration 0002 and then seed. Do not run this migration immediately after `backend/schema.sql`: the canonical schema already includes the B1 tables and constraints.
+
+~~~powershell
+psql $env:DATABASE_URL -v ON_ERROR_STOP=1 -f backend/migrations/0002_job_oriented_contract.sql
+psql $env:DATABASE_URL -v ON_ERROR_STOP=1 -f backend/seed/garments.sql
+~~~
+
+Start the API from `backend/`:
+
+~~~powershell
+cd backend
+uvicorn app.main:app --reload
+~~~
+
+Run backend checks separately after activating the same virtual environment:
+
+~~~powershell
 ruff check app tests
 pytest -q
 ~~~
 
-In a second terminal:
+In a second terminal, start the frontend from the repository root:
 
 ~~~powershell
 cd frontend
@@ -193,7 +231,7 @@ npm run lint
 npm run build
 ~~~
 
-The frontend template uses VITE_API_BASE_URL=http://localhost:8000. The backend template contains blank DATABASE_URL and CLOTHSY_API_KEY placeholders and defaults mock mode to true. Never commit local .env files or credentials.
+The frontend template uses `VITE_API_BASE_URL=http://localhost:8000`. The backend template contains blank `DATABASE_URL` and `CLOTHSY_API_KEY` placeholders and defaults mock mode to true. Never commit local `.env` files or credentials.
 
 ## Repository map
 
