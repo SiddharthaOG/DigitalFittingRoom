@@ -169,7 +169,7 @@ Use the [field-note template](docs/field-note-template.md) to capture the task, 
 
 ## Tests and quality gates
 
-<!-- CI_STATUS -->
+> **Latest main CI — 2026-12-18:** [Backend + frontend CI run #95 — PASS (26 backend tests; frontend lint/build)](https://github.com/SiddharthaOG/DigitalFittingRoom/actions/runs/50353338998) · [Frontend E2E run #16 — PASS (21/21 Playwright)](https://github.com/SiddharthaOG/DigitalFittingRoom/actions/runs/50353338989).
 
 - **Backend:** GitHub Actions runs Ruff and **26 pytest tests** across API, health and CORS suites.
 - **Frontend:** ESLint, TypeScript project build, and Vite production build.
