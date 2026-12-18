@@ -10,6 +10,7 @@ type LoaderAudit = {
 declare global {
   interface Window {
     __loaderAudit?: LoaderAudit;
+    __loaderWatchdogTiming?: { mountedAt: number | null; removedAt: number | null };
   }
 }
 
@@ -60,7 +61,9 @@ test("loader reaches 100, exits through its wave, and unlocks the page", async (
   await expect(loader).toBeVisible();
   await expect(page.locator("html")).toHaveClass(/is-loading/);
   await expect(page.locator("body")).toHaveCSS("overflow", "hidden");
-  await expect(loader).toHaveCount(0, { timeout: 45000 });
+  await expect(loader).toHaveCount(0, { timeout: 10000 });
+  await expect(page.locator("main.site-shell")).toHaveJSProperty("inert", false);
+  await expect.poll(() => page.evaluate(() => document.activeElement?.id)).toBe("top");
   await expect(page.locator("html")).not.toHaveClass(/is-loading/);
   await expect(page.locator("body")).not.toHaveCSS("overflow", "hidden");
   await expect(page.getByRole("button", { name: "ENTER THE STUDIO", exact: true })).toBeVisible();
@@ -83,7 +86,9 @@ test("reduced motion uses a minimal loader exit and keeps the page reachable", a
 
   const loader = page.locator(".monument-loader");
   await expect(loader).toBeVisible();
-  await expect(loader).toHaveCount(0, { timeout: 45000 });
+  await expect(loader).toHaveCount(0, { timeout: 6000 });
+  await expect(page.locator("main.site-shell")).toHaveJSProperty("inert", false);
+  await expect.poll(() => page.evaluate(() => document.activeElement?.id)).toBe("top");
   await expect(page.locator("html")).not.toHaveClass(/is-loading/);
   await expect(page.locator("body")).not.toHaveCSS("overflow", "hidden");
   await expect(page.getByRole("button", { name: "ENTER THE STUDIO", exact: true })).toBeVisible();
@@ -93,4 +98,32 @@ test("reduced motion uses a minimal loader exit and keeps the page reachable", a
   expect(audit.counterValues[0]).toBe("00");
   expect(audit.counterValues).toContain("100");
   expect(new Set(audit.clipPaths).size).toBeLessThanOrEqual(1);
+});
+
+
+test("a stalled model download cannot keep the loader or page inert", async ({ page }) => {
+  await page.addInitScript(() => {
+    const timing = { mountedAt: null as number | null, removedAt: null as number | null };
+    window.__loaderWatchdogTiming = timing;
+    const record = () => {
+      const mounted = Boolean(document.querySelector(".monument-loader"));
+      if (mounted && timing.mountedAt === null) timing.mountedAt = performance.now();
+      if (!mounted && timing.mountedAt !== null && timing.removedAt === null) timing.removedAt = performance.now();
+    };
+    new MutationObserver(record).observe(document, { childList: true, subtree: true });
+    record();
+  });
+  await mockGarments(page);
+  await page.route("**/models/**", async () => new Promise<void>(() => undefined));
+  await page.goto("/", { waitUntil: "domcontentloaded" });
+
+  // The watchdog starts when the loader mounts; page/module bootstrap happens before that.
+  await expect(page.locator("main.site-shell")).toHaveJSProperty("inert", false, { timeout: 15000 });
+  await expect(page.locator(".monument-loader")).toHaveCount(0, { timeout: 2000 });
+  const timing = await page.evaluate(() => window.__loaderWatchdogTiming);
+  expect(timing?.mountedAt).not.toBeNull();
+  expect(timing?.removedAt).not.toBeNull();
+  expect((timing?.removedAt ?? 0) - (timing?.mountedAt ?? 0)).toBeLessThan(9_500);
+  await expect(page.getByRole("button", { name: "ENTER THE STUDIO", exact: true })).toBeVisible();
+  await expect.poll(() => page.evaluate(() => document.activeElement?.id)).toBe("top");
 });
