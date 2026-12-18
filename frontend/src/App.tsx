@@ -23,9 +23,13 @@ export default function App() {
   const [photo, setPhoto] = useState<File | null>(null);
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
   const reducedMotion = useReducedMotion();
-  const { startTryon, startDemoTryon, retry, newAttempt, garments, garmentsLoading, garmentsError, ...tryon } = useTryon();
+  const { startTryon, startDemoTryon, retry, newAttempt, resetTryon, garments, garmentsLoading, garmentsError, ...tryon } = useTryon();
 
   useEditorialMotion({ root: rootRef, heroViewport: heroViewportRef, bodyViewport: bodyViewportRef }, loaderVisible, reducedMotion);
+
+  useEffect(() => {
+    if (!loaderVisible) rootRef.current?.focus({ preventScroll: true });
+  }, [loaderVisible]);
 
   useEffect(() => {
     if (!photo) {
@@ -40,8 +44,16 @@ export default function App() {
   const selectPhoto = (file: File) => setPhoto(file);
 
   return (
-    <main className="site-shell" ref={rootRef} id="top">
+    <>
       {loaderVisible ? <Loader onComplete={() => setLoaderVisible(false)} /> : null}
+      <main
+        className="site-shell"
+        ref={rootRef}
+        id="top"
+        tabIndex={-1}
+        aria-hidden={loaderVisible}
+        inert={loaderVisible}
+      >
       <CustomCursor />
       <GarmentView
         heroViewportRef={heroViewportRef}
@@ -65,8 +77,10 @@ export default function App() {
         onStartDemoTryon={startDemoTryon}
         onRetry={retry}
         onNewAttempt={newAttempt}
+        onResetTryon={resetTryon}
       />
       <ClosingFooter />
-    </main>
+      </main>
+    </>
   );
 }

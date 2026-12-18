@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { isLegacyPath, mockGarments, openStudio, TEST_PERSON_PATH, trackApiRequests } from "./helpers";
+import { isLegacyPath, mockGarments, mockManualTryonApi, openStudio, TEST_PERSON_PATH, trackApiRequests } from "./helpers";
 
 test("consent gates a real B1 mock try-on and renders insufficient data", async ({ page }) => {
   const consoleErrors: string[] = [];
@@ -8,6 +8,7 @@ test("consent gates a real B1 mock try-on and renders insufficient data", async 
     if (message.type() === "error") consoleErrors.push(message.text());
   });
   await mockGarments(page);
+  await mockManualTryonApi(page);
   await openStudio(page);
 
   const submit = page.getByRole("button", { name: /CREATE MY FITTING/ });
@@ -52,4 +53,32 @@ test("consent gates a real B1 mock try-on and renders insufficient data", async 
   expect(polls.length).toBeGreaterThan(0);
   expect(requests.filter((request) => isLegacyPath(request.path))).toEqual([]);
   expect(consoleErrors).toEqual([]);
+});
+
+
+test("manual fitting error retry starts a fresh consent-gated attempt", async ({ page }) => {
+  const requests = trackApiRequests(page);
+  await mockGarments(page);
+  await mockManualTryonApi(page, true);
+  await openStudio(page);
+
+  await page.locator('#studio input[type="file"]').setInputFiles(TEST_PERSON_PATH);
+  await page.getByRole("button", { name: "M", exact: true }).click();
+  await page.getByRole("checkbox", { name: /I consent to AI try-on generation/ }).click();
+  await page.getByRole("button", { name: /CREATE MY FITTING/ }).click();
+
+  await expect(page.locator(".tryon-status--error")).toContainText("Check your photo, garment, size, and consent");
+  const retry = page.getByRole("button", { name: /TRY A NEW FITTING/ });
+  await expect(retry).toBeVisible();
+  await retry.click();
+  await expect(page.locator(".tryon-status--done")).toContainText("YOUR FITTING PREVIEW IS READY", { timeout: 20000 });
+
+  const sessions = requests.filter((request) => request.method === "POST" && request.path === "/sessions");
+  const tryons = requests.filter((request) => request.method === "POST" && request.path === "/tryons");
+  expect(sessions).toHaveLength(2);
+  expect(tryons).toHaveLength(2);
+  expect(sessions.every((request) => request.body?.consent === true)).toBe(true);
+  expect(tryons.every((request) => request.body?.consent === true)).toBe(true);
+  expect(tryons[0].body?.idempotency_key).not.toBe(tryons[1].body?.idempotency_key);
+  expect(requests.filter((request) => isLegacyPath(request.path))).toEqual([]);
 });

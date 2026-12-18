@@ -73,6 +73,13 @@ export function GarmentView({ heroViewportRef, bodyViewportRef, color, reducedMo
     <div className="story-canvas-layer" aria-hidden="true">
       <Canvas
         className="story-canvas"
+        fallback={(
+          <div className="scene-load-fallback scene-load-fallback--webgl" role="status">
+            <strong>STATIC STUDY</strong>
+            <span>3D PREVIEW UNAVAILABLE</span>
+            <small>The editorial experience remains available without WebGL.</small>
+          </div>
+        )}
         shadows
         dpr={[1, 1.6]}
         camera={{ position: [0, 0, 5], fov: 35 }}
