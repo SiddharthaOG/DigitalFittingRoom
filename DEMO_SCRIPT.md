@@ -54,7 +54,7 @@ Scroll deliberately through the particle transition. Show the garment surface di
 
 **Visual direction**
 
-Stay in the live site and scroll to Act III. Choose **RUN DEMO TRY-ON** once, then keep the status area visible while the mock job is created and polled. When the fitting is ready, show the result using the current production presentation—its inline preview if deployed, otherwise the **VIEW GENERATED RESULT** link—alongside the reference measurements. Keep the mock/demo labelling visible.
+Stay in the live site and scroll to Act III. Choose **RUN DEMO TRY-ON** once, then keep the status area visible while the mock job is created and polled. When the fitting is ready, show the inline preview in **YOUR FITTING SPACE** alongside the confidence and reference-measurement details. The status area also retains the supplemental **VIEW DEMO PREVIEW — NOT A CLOTHSY RENDER** link. Keep the mock/demo labelling visible.
 
 **Voiceover**
 
@@ -186,7 +186,7 @@ Return to the strongest full-body particle/human composition. Let the camera and
 - [ ] Confirm the live URL and production deployment before recording.
 - [ ] Start the particle transition within the first 15 seconds.
 - [ ] Confirm the source still defines 50,000 particles before showing that figure.
-- [ ] Use the deployed Stage 2 UI and choose **RUN DEMO TRY-ON** once; show the result using the current inline preview or result link.
+- [ ] Use the deployed Stage 2 UI and choose **RUN DEMO TRY-ON** once; show the inline fitting-space preview and its confidence/reference-measurement details, with the labelled result link as a supplemental view.
 - [ ] Use the PowerShell backup only if necessary; run POST /demo/tryon at most once and save its response for editing.
 - [ ] Show the returned status and fit payload; do not substitute a fabricated score.
 - [ ] Label the mock result asset “DEMO PREVIEW — NOT A CLOTHSY RENDER.”
