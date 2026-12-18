@@ -28,6 +28,10 @@ export default function App() {
   useEditorialMotion({ root: rootRef, heroViewport: heroViewportRef, bodyViewport: bodyViewportRef }, loaderVisible, reducedMotion);
 
   useEffect(() => {
+    if (!loaderVisible) rootRef.current?.focus({ preventScroll: true });
+  }, [loaderVisible]);
+
+  useEffect(() => {
     if (!photo) {
       setPreviewUrl(null);
       return;
@@ -40,8 +44,16 @@ export default function App() {
   const selectPhoto = (file: File) => setPhoto(file);
 
   return (
-    <main className="site-shell" ref={rootRef} id="top">
+    <>
       {loaderVisible ? <Loader onComplete={() => setLoaderVisible(false)} /> : null}
+      <main
+        className="site-shell"
+        ref={rootRef}
+        id="top"
+        tabIndex={-1}
+        aria-hidden={loaderVisible}
+        inert={loaderVisible}
+      >
       <CustomCursor />
       <GarmentView
         heroViewportRef={heroViewportRef}
@@ -67,6 +79,7 @@ export default function App() {
         onNewAttempt={newAttempt}
       />
       <ClosingFooter />
-    </main>
+      </main>
+    </>
   );
 }

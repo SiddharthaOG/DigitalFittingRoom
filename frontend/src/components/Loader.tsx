@@ -17,7 +17,8 @@ const LOADER_WAVE_START = "polygon(0% 0%, 100% 0%, 100% 100%, 75% 100%, 50% 100%
 const LOADER_WAVE_END = "polygon(0% -120%, 100% -120%, 100% -12%, 75% -2%, 50% -18%, 25% -5%, 0% -15%)";
 
 export function Loader({ onComplete }: { onComplete: () => void }) {
-  const { progress } = useProgress();
+  const { progress, errors } = useProgress();
+  const hasLoadError = errors.length > 0;
   const loaderRef = useRef<HTMLDivElement>(null);
   const contentRef = useRef<HTMLDivElement>(null);
   const numberRef = useRef<HTMLElement>(null);
@@ -26,14 +27,55 @@ export function Loader({ onComplete }: { onComplete: () => void }) {
   const geometryDriftRef = useRef<HTMLDivElement>(null);
   const tickerRef = useRef<HTMLDivElement>(null);
   const onCompleteRef = useRef(onComplete);
+  const completedRef = useRef(false);
+  const finishRef = useRef<() => void>(() => undefined);
   const startedAt = useRef(performance.now());
   const displayedProgress = useRef({ value: 0 });
   onCompleteRef.current = onComplete;
+  finishRef.current = () => {
+    if (completedRef.current) return;
+    completedRef.current = true;
+    onCompleteRef.current();
+  };
 
   useEffect(() => {
     const previousOverflow = document.body.style.overflow;
     document.body.style.overflow = "hidden";
     return () => { document.body.style.overflow = previousOverflow; };
+  }, []);
+
+  // Never let an asset manager or a stalled GSAP timeline keep the page locked.
+  useEffect(() => {
+    const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const maxWaitMs = reducedMotion ? 4_500 : 8_000;
+    let forceComplete: number | null = null;
+    const watchdog = window.setTimeout(() => {
+      if (completedRef.current) return;
+      const loader = loaderRef.current;
+      if (!loader) {
+        finishRef.current();
+        return;
+      }
+
+      try {
+        gsap.killTweensOf(loader);
+        gsap.to(loader, {
+          opacity: 0,
+          duration: reducedMotion ? 0.12 : 0.18,
+          overwrite: true,
+          onComplete: () => finishRef.current(),
+        });
+      } catch {
+        finishRef.current();
+      }
+      // This timer is deliberately independent of GSAP's ticker and RAF.
+      forceComplete = window.setTimeout(() => finishRef.current(), 250);
+    }, maxWaitMs);
+
+    return () => {
+      window.clearTimeout(watchdog);
+      if (forceComplete !== null) window.clearTimeout(forceComplete);
+    };
   }, []);
 
   useEffect(() => {
@@ -130,17 +172,23 @@ export function Loader({ onComplete }: { onComplete: () => void }) {
   useEffect(() => {
     const loader = loaderRef.current;
     const content = contentRef.current;
-    if (progress < 100 || !loader || !content) return;
+    if ((progress < 100 && !hasLoadError) || !loader || !content || completedRef.current) return;
 
     let timeline: gsap.core.Timeline | null = null;
-    const minimumIdleTime = 1_250;
-    const delay = Math.max(0, minimumIdleTime - (performance.now() - startedAt.current));
+    const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const minimumIdleTime = reducedMotion || hasLoadError ? 300 : 1_250;
+    const delay = hasLoadError ? 0 : Math.max(0, minimumIdleTime - (performance.now() - startedAt.current));
     const timeout = window.setTimeout(() => {
-      const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-      timeline = gsap.timeline({ onComplete: () => onCompleteRef.current() });
-      if (reducedMotion) {
-        timeline.to(loader, { opacity: 0, ease: "none", duration: 0.15 });
+      if (completedRef.current) return;
+      if (reducedMotion || hasLoadError) {
+        try {
+          timeline = gsap.timeline({ onComplete: () => finishRef.current() });
+          timeline.to(loader, { opacity: 0, ease: "none", duration: 0.15 });
+        } catch {
+          finishRef.current();
+        }
       } else {
+        timeline = gsap.timeline({ onComplete: () => finishRef.current() });
         timeline
           .to(content, { y: -36, opacity: 0, duration: 0.42, ease: "power2.in" }, 0)
           .fromTo(loader, { clipPath: LOADER_WAVE_START }, {
@@ -155,7 +203,7 @@ export function Loader({ onComplete }: { onComplete: () => void }) {
       window.clearTimeout(timeout);
       timeline?.kill();
     };
-  }, [progress]);
+  }, [progress, hasLoadError]);
 
   return (
     <div
