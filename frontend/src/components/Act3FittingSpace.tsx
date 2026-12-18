@@ -113,7 +113,7 @@ export function Act3FittingSpace({
   const hasPhoto = Boolean(selectedFile || previewUrl);
   const canSubmit = Boolean(selectedFile && selectedGarment && selectedSize && consent && onStartTryon && !busy);
   const insufficientData = tryon.status === "done" && (!tryon.fit || tryon.fit.confidence === "insufficient_data");
-  const referenceMeasurements = selectedGarment?.size_chart?.sizes[selectedSize];
+  const referenceMeasurements = selectedGarment?.size_chart?.sizes?.[selectedSize];
   const conciergeProps = {
     garmentId: selectedGarment?.garment_id ?? garmentId ?? "",
     fitScore: tryon.fitScore,
