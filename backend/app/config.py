@@ -1,4 +1,4 @@
-﻿from pathlib import Path
+from pathlib import Path
 
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
@@ -11,12 +11,21 @@ class Settings(BaseSettings):
         case_sensitive=False,
     )
 
-    clothsy_api_key: str = ""
     database_url: str = ""
-    segment_person: bool = False
+    database_ssl: bool = True
+    clothsy_api_key: str = ""
+    clothsy_base_url: str = "https://api.clothsyai.fabricvton.com"
     clothsy_mock: bool = True
-    poll_interval_ms: int = 2500
-    tryon_timeout_ms: int = 180_000
+    cors_origins: list[str] = ["http://localhost:5173", "http://127.0.0.1:5173"]
+    db_pool_min_size: int = 0
+    db_pool_max_size: int = 3
+    image_max_bytes: int = 10 * 1024 * 1024
+    request_max_bytes: int = 14 * 1024 * 1024
+    session_ttl_hours: int = 24
+    provider_image_ttl_hours: int = 24
+    tryon_ttl_hours: int = 24
+    mock_tryon_duration_seconds: int = 5
+    provider_max_elapsed_seconds: float = 35.0
 
 
 settings = Settings()
