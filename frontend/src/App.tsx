@@ -14,8 +14,6 @@ import { useReducedMotion } from "./hooks/useReducedMotion";
 import { useTryon } from "./hooks/useTryon";
 import { DEFAULT_GARMENT_COLOR } from "./lib/palette";
 
-const DEFAULT_GARMENT_ID = "garment-001";
-
 export default function App() {
   const rootRef = useRef<HTMLElement>(null);
   const heroViewportRef = useRef<HTMLDivElement>(null);
@@ -25,7 +23,7 @@ export default function App() {
   const [photo, setPhoto] = useState<File | null>(null);
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
   const reducedMotion = useReducedMotion();
-  const { startTryon, ...tryon } = useTryon(DEFAULT_GARMENT_ID);
+  const { startTryon, retry, newAttempt, garments, garmentsLoading, garmentsError, ...tryon } = useTryon();
 
   useEditorialMotion({ root: rootRef, heroViewport: heroViewportRef, bodyViewport: bodyViewportRef }, loaderVisible, reducedMotion);
 
@@ -39,10 +37,7 @@ export default function App() {
     return () => URL.revokeObjectURL(url);
   }, [photo]);
 
-  const selectPhoto = (file: File) => {
-    setPhoto(file);
-    void startTryon(file);
-  };
+  const selectPhoto = (file: File) => setPhoto(file);
 
   return (
     <main className="site-shell" ref={rootRef} id="top">
@@ -59,7 +54,17 @@ export default function App() {
       <MarqueeStrip />
       <Act2DigitalHuman viewportRef={bodyViewportRef} />
       <ProcessCards />
-      <Act3FittingSpace tryon={tryon} previewUrl={previewUrl} garmentId={DEFAULT_GARMENT_ID} onPhotoSelect={selectPhoto} />
+      <Act3FittingSpace
+        tryon={tryon}
+        previewUrl={previewUrl}
+        onPhotoSelect={selectPhoto}
+        garments={garments}
+        garmentsLoading={garmentsLoading}
+        garmentsError={garmentsError}
+        onStartTryon={startTryon}
+        onRetry={retry}
+        onNewAttempt={newAttempt}
+      />
       <ClosingFooter />
     </main>
   );

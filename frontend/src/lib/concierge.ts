@@ -1,11 +1,8 @@
+import type { FitPayload } from "../types/api";
+
 export const CONCIERGE_DISCLAIMER = "Estimated fit guidance, not a guaranteed measurement.";
 
-export interface ConciergeFitContext {
-  overall_score?: number;
-  zones?: Record<string, unknown>;
-  recommended_size?: string;
-  reason?: string;
-}
+export type ConciergeFitContext = FitPayload;
 
 export interface ConciergeAskRequest {
   question: string;
@@ -57,7 +54,7 @@ function placeholderResponse(payload: ConciergeAskRequest): ConciergeAskResponse
   if (question.includes("score") || question.includes("why")) {
     const score = payload.fit.overall_score;
     return {
-      answer: score === undefined
+      answer: typeof score !== "number"
         ? "A fit score has not been generated for this study yet. Add your photo first; the completed preview can then explain the estimate and its fit zones."
         : `The current estimated overall fit score is ${score}%. It is a directional preview based on the available fitting session, rather than a body measurement.`,
       suggested_action: { type: "explain", value: "overall_score" },
