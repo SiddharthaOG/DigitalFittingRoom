@@ -2,7 +2,7 @@
 
 **Recording target:** 1920×1080, 16:9, clean browser session, no personal notifications or credentials.
 
-**Release-state note for this script:** The B1 API and mock demo endpoint are live. The production web UI has not yet merged the Stage 2 catalogue/consent screen, so the script uses the deployed site for the visual experience and a single PowerShell request for the backend demo. Do not imply the new in-page RUN DEMO TRY-ON button is already on production.
+**Release-state note for this script:** The Stage 2 catalogue/consent UI, pointer-interception hotfix and Playwright/demo-button release are merged and production-visible. Use the in-page **RUN DEMO TRY-ON** button as the primary demo path. Clothsy rendering remains mocked; the returned asset is a labelled demo preview, not a generated garment rendering.
 
 ## 0:00–0:20 — Cold open
 
@@ -54,25 +54,32 @@ Scroll deliberately through the particle transition. Show the garment surface di
 
 **Visual direction**
 
-Switch to a clean terminal beside the live site. Run the POST request once, then poll the returned tryon_id. Keep the command and output large enough to read. Return to the site while the mock job completes.
+Stay in the live site and scroll to Act III. Choose **RUN DEMO TRY-ON** once, then keep the status area visible while the mock job is created and polled. When the fitting is ready, show the result using the current production presentation—its inline preview if deployed, otherwise the **VIEW GENERATED RESULT** link—alongside the reference measurements. Keep the mock/demo labelling visible.
 
 **Voiceover**
 
 “Behind the visual experience is an asynchronous API. The production B1 contract creates a session with explicit consent, selects a catalogue garment, creates an idempotent try-on job and polls that job by its application ID. For this demo, the provider result is mocked. The preview image is labelled as a demo asset, so we do not present it as a real Clothsy rendering.”
 
-**PowerShell command — execute once per recording**
+**Optional API-level backup — execute at most once per recording**
+
+Use this only if the in-page flow cannot be recorded. Do not create repeated demo jobs for retakes.
 
 ~~~powershell
 $api = "https://digital-fitting-room-api.onrender.com"
 $demo = Invoke-RestMethod -Method Post -Uri "$api/demo/tryon"
 "Session: $($demo.session_id)"
 "Try-on:  $($demo.tryon_id)"
+$deadline = (Get-Date).AddMinutes(3)
 
 do {
   Start-Sleep -Seconds 2
   $job = Invoke-RestMethod -Uri "$api/tryons/$($demo.tryon_id)"
   "Status: $($job.status)"
-} while ($job.status -in @("queued", "processing"))
+} while ($job.status -in @("queued", "processing") -and (Get-Date) -lt $deadline)
+
+if ($job.status -in @("queued", "processing")) {
+  throw "Try-on polling timed out after 3 minutes."
+}
 
 $job | ConvertTo-Json -Depth 8
 ~~~
@@ -130,7 +137,7 @@ Future: verified Clothsy provider path
 
 **Visual direction**
 
-Show the current two-garment catalogue and M reference chart values (shoulder 44 cm, waist 102 cm, hem 104 cm for The Everyday Tee). Label them “GARMENT REFERENCE MEASUREMENTS — NOT A FIT SCORE.”
+Show the current two-garment catalogue and M reference chart values (shoulder 44 cm, waist 102 cm, hem 104 cm for The Everyday Tee). Label them “ILLUSTRATIVE GARMENT REFERENCE MEASUREMENTS — NOT VERIFIED MANUFACTURER SPECS OR A FIT SCORE.”
 
 Then show a clean limitations card.
 
@@ -154,7 +161,7 @@ Until that test exists, show **“Two-person field test pending”**. Do not fab
 - “Clothsy rendering: mock mode”
 - “Fit confidence: insufficient_data”
 - “Size chart: reference measurements”
-- “Stage 2 production UI migration: pending merge”
+- “Stage 2 production UI: live; real Clothsy rendering: pending”
 
 ## 2:45–3:00 — Close
 
@@ -179,8 +186,8 @@ Return to the strongest full-body particle/human composition. Let the camera and
 - [ ] Confirm the live URL and production deployment before recording.
 - [ ] Start the particle transition within the first 15 seconds.
 - [ ] Confirm the source still defines 50,000 particles before showing that figure.
-- [ ] Use the live production web UI for the visual demo; do not show Stage 2 UI as live until it has merged and deployed.
-- [ ] Run POST /demo/tryon only once and save its response for editing.
+- [ ] Use the deployed Stage 2 UI and choose **RUN DEMO TRY-ON** once; show the result using the current inline preview or result link.
+- [ ] Use the PowerShell backup only if necessary; run POST /demo/tryon at most once and save its response for editing.
 - [ ] Show the returned status and fit payload; do not substitute a fabricated score.
 - [ ] Label the mock result asset “DEMO PREVIEW — NOT A CLOTHSY RENDER.”
 - [ ] Keep API keys, database URLs, personal images and browser account details off-screen.
