@@ -19,6 +19,7 @@ export default defineConfig({
   projects: [
     {
       name: "desktop-chromium",
+      testIgnore: "**/mobile.spec.ts",
       use: {
         browserName: "chromium",
         viewport: { width: 1440, height: 900 },

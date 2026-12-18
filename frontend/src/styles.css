@@ -1075,4 +1075,7 @@ html.is-scroll-locked, html.is-scroll-locked body { overflow: hidden; }
   .concierge-quick { padding-left: 1.15rem; padding-right: 1.15rem; }
   .concierge-composer { margin-left: 1.15rem; margin-right: 1.15rem; }
   .concierge-disclaimer, .concierge-error { margin-left: 1.15rem; margin-right: 1.15rem; }
+
+  .nav-cta, .upload-button, .studio-section button { min-height: 44px; }
+  .visual-caption .swatch-dock .swatch { width: 44px; height: 44px; }
 }
