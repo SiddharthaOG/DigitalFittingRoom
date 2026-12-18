@@ -1082,3 +1082,19 @@ html.is-scroll-locked, html.is-scroll-locked body { overflow: hidden; }
   .nav-cta, .upload-button, .studio-section button { min-height: 44px; }
   .visual-caption .swatch-dock .swatch { width: 44px; height: 44px; }
 }
+
+
+/* Demo fitting result is an inline editorial preview, not a provider render. */
+.studio-preview > .studio-preview__result { display: block; width: 100%; height: 410px; object-fit: contain; background: var(--paper-light); }
+.studio-demo-result-meta { display: flex; flex-direction: column; gap: .45rem; margin: 0 .55rem; padding: .8rem .7rem; border-top: 1px solid color-mix(in srgb, var(--ink) 18%, transparent); color: var(--ink); font: 600 .48rem/1.6 var(--mono); letter-spacing: .07em; }
+.studio-demo-result-meta p { margin: 0; color: var(--muted); font: 500 .62rem/1.5 var(--sans); letter-spacing: 0; }
+.studio-demo-result-meta dl { display: flex; flex-wrap: wrap; gap: .45rem 1rem; margin: 0; }
+.studio-demo-result-meta dl div { display: flex; gap: .25rem; }
+.studio-demo-result-meta dd { margin: 0; color: var(--accent); }
+.studio-demo-result-meta a { color: var(--accent); text-underline-offset: .2rem; }
+.studio-result-cleared { margin: .75rem 0; color: var(--accent); font: 600 .48rem/1.6 var(--mono); letter-spacing: .06em; }
+@media (max-width: 700px) {
+  .studio-section fieldset button { min-height: 44px; }
+  .studio-preview > .studio-preview__result { height: 320px; }
+  .visual-caption .swatch-dock .swatch { width: 46px; min-width: 46px; height: 46px; min-height: 46px; }
+}
