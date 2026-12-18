@@ -18,7 +18,7 @@ Verified on 2026-12-18 against the production deployment from main commit `7a1c3
 ## Backend boundaries
 
 - FastAPI owns app-level session and try-on identifiers. Provider IDs are internal integration references and must never be used as frontend job identifiers.
-- Neon stores sessions, catalogue entries, fit profiles and independent try-on jobs.
+- Neon persists sessions and independent try-on jobs and supplies catalogue entries. The schema defines `fit_profiles`, but the current application code does not read or write fit profiles.
 - Clothsy credentials stay server-side. Never expose provider credentials in API responses, frontend environment variables, logs or demo output.
 - Mock mode is the current production/demo adapter. Real mode must fail closed if credentials or provider configuration are missing; it must not silently fall back to a mock result.
 - User images are represented in the database by provider image references; do not persist raw image bytes in application tables.
