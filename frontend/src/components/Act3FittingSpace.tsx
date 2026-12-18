@@ -23,13 +23,13 @@ const ERROR_COPY: Record<NonNullable<TryonFlowState["errorCode"]>, string> = {
 const pillStyle = (active: boolean): CSSProperties => ({
   border: "1px solid currentColor",
   background: "transparent",
-  color: "inherit",
+  color: active ? "var(--ink)" : "var(--ink-soft)",
   padding: "0.65rem 0.85rem",
   font: "inherit",
   fontSize: "0.72rem",
   letterSpacing: "0.08em",
   textAlign: "left",
-  opacity: active ? 1 : 0.58,
+  opacity: 1,
   boxShadow: active ? "inset 0 0 0 1px currentColor" : "none",
 });
 
