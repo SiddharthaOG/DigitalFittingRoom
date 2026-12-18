@@ -1,5 +1,7 @@
 # Architecture Overview
 
+> **Historical / aspirational design note:** This is an early concept document, not the deployed API or interaction contract. The `/api/v1/*` routes and scroll-triggered session/try-on timings below are not deployed. The current application starts fitting work from the Act III controls and uses the unprefixed B1 endpoints documented in the [current API contract](../api-contract.md).
+
 ## System boundaries
 
 - Frontend: narrative, accessible interaction, local image preview, API client.
@@ -7,7 +9,7 @@
 - Database: durable sessions, try-on jobs/results, optional fit profile.
 - External provider: Clothsy image upload and virtual try-on processing.
 
-## Narrative acts
+## Aspirational narrative acts — not current trigger behavior
 
 | Scroll progress | Act | Behaviour |
 |---|---|---|
@@ -18,7 +20,7 @@
 
 Scroll progress drives presentation only. Backend work must be guarded against duplicate triggers and survive reverse scrolling, refreshes, and repeated requests.
 
-## Initial API surface
+## Historical proposed API surface
 
 - POST /api/v1/sessions — create session and prepare person image.
 - POST /api/v1/try-ons — enqueue a try-on; return promptly.
@@ -26,7 +28,7 @@ Scroll progress drives presentation only. Backend work must be guarded against d
 - GET /health — liveness endpoint.
 - GET /api/v1/garments — available garment catalogue.
 
-The exact contract will be finalized in Phase 2 after validating Clothsy's current API documentation.
+Do not infer route availability from this historical list. Use the [current API contract](../api-contract.md) for the implemented B1 routes and response shapes.
 
 ## Reliability and privacy
 
