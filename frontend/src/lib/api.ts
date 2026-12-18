@@ -1,6 +1,7 @@
 import type {
   ApiError,
   ApiErrorCode,
+  DemoTryonResponse,
   Garment,
   SessionCreateRequest,
   SessionCreateResponse,
@@ -110,6 +111,10 @@ export function createTryon(
     body: JSON.stringify(payload),
     signal,
   });
+}
+
+export function createDemoTryon(signal?: AbortSignal): Promise<DemoTryonResponse> {
+  return request<DemoTryonResponse>("/demo/tryon", { method: "POST", signal });
 }
 
 export function getTryon(tryonId: string, signal?: AbortSignal): Promise<TryonStatusResponse> {

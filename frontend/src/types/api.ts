@@ -39,6 +39,11 @@ export interface TryonCreateResponse {
   status_url: string;
 }
 
+export interface DemoTryonResponse {
+  session_id: string;
+  tryon_id: string;
+}
+
 export type TryonStatus = "queued" | "processing" | "done" | "error" | "timeout" | "failed" | "expired";
 
 export interface FitZone {

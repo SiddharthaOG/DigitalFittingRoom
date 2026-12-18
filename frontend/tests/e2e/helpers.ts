@@ -59,3 +59,29 @@ export async function openStudio(page: Page) {
 export function isLegacyPath(path: string) {
   return path === "/session" || path === "/tryon" || /^\/tryon\/[^/]+\/status$/.test(path);
 }
+
+export type TrackedRequest = {
+  method: string;
+  path: string;
+  body: Record<string, unknown> | null;
+};
+
+export function trackApiRequests(page: Page) {
+  const requests: TrackedRequest[] = [];
+  page.on("request", (request) => {
+    const url = new URL(request.url());
+    if (url.hostname !== "digital-fitting-room-api.onrender.com") return;
+
+    let body: Record<string, unknown> | null = null;
+    const postData = request.postData();
+    if (postData) {
+      try {
+        body = JSON.parse(postData) as Record<string, unknown>;
+      } catch {
+        body = null;
+      }
+    }
+    requests.push({ method: request.method(), path: url.pathname, body });
+  });
+  return requests;
+}

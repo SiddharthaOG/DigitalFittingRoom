@@ -1,6 +1,6 @@
 import { useCallback, useState, type CSSProperties } from "react";
 import type { StartTryonInput, TryonFlowState } from "../hooks/useTryon";
-import type { ApiErrorCode, FitZone, Garment } from "../types/api";
+import type { FitZone, Garment } from "../types/api";
 import { FitConciergePanel } from "./FitConciergePanel";
 
 const MAX_IMAGE_BYTES = 10 * 1024 * 1024;
@@ -12,7 +12,8 @@ const UPLOAD_LABELS = {
   error: "CHANGE YOUR PHOTO",
 } as const;
 
-const ERROR_COPY: Record<ApiErrorCode, string> = {
+const ERROR_COPY: Record<NonNullable<TryonFlowState["errorCode"]>, string> = {
+  demo_unavailable: "Demo unavailable — use manual upload",
   validation: "Check your photo, garment, size, and consent, then try again.",
   provider_busy: "The fitting provider is busy. Please wait a moment and retry.",
   timeout: "The fitting service took too long to respond. Please retry.",
@@ -42,6 +43,7 @@ type Act3FittingSpaceProps = {
   garmentsLoading?: boolean;
   garmentsError?: string | null;
   onStartTryon?: (input: StartTryonInput) => void | Promise<void>;
+  onStartDemoTryon?: () => void | Promise<void>;
   onRetry?: () => void | Promise<void>;
   onNewAttempt?: () => void | Promise<void>;
 };
@@ -94,6 +96,7 @@ export function Act3FittingSpace({
   garmentsLoading = false,
   garmentsError,
   onStartTryon,
+  onStartDemoTryon,
   onNewAttempt,
 }: Act3FittingSpaceProps) {
   const [conciergeOpen, setConciergeOpen] = useState(false);
@@ -153,6 +156,19 @@ export function Act3FittingSpace({
           <p className="studio-description" data-fade>
             Your digital form is ready for a personal fitting preview. Add a photo to see the piece in your context and explore a more considered way to choose.
           </p>
+
+          <button
+            type="button"
+            className="concierge-trigger demo-tryon-trigger"
+            disabled={busy || !onStartDemoTryon}
+            onClick={() => {
+              setLocalError(null);
+              void onStartDemoTryon?.();
+            }}
+          >
+            RUN DEMO TRY-ON <span aria-hidden="true">→</span>
+          </button>
+          <p className="demo-tryon-label">Demo try-on — uses a bundled demo person with pre-granted consent</p>
 
           <fieldset disabled={busy} style={{ border: 0, padding: 0, margin: "0 0 1.25rem" }}>
             <legend className="privacy-line">CHOOSE YOUR GARMENT</legend>

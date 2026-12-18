@@ -1,31 +1,5 @@
-import { expect, test, type Page } from "@playwright/test";
-import { isLegacyPath, mockGarments, openStudio, TEST_PERSON_PATH } from "./helpers";
-
-type TrackedRequest = {
-  method: string;
-  path: string;
-  body: Record<string, unknown> | null;
-};
-
-function trackApiRequests(page: Page) {
-  const requests: TrackedRequest[] = [];
-  page.on("request", (request) => {
-    const url = new URL(request.url());
-    if (url.hostname !== "digital-fitting-room-api.onrender.com") return;
-
-    let body: Record<string, unknown> | null = null;
-    const postData = request.postData();
-    if (postData) {
-      try {
-        body = JSON.parse(postData) as Record<string, unknown>;
-      } catch {
-        body = null;
-      }
-    }
-    requests.push({ method: request.method(), path: url.pathname, body });
-  });
-  return requests;
-}
+import { expect, test } from "@playwright/test";
+import { isLegacyPath, mockGarments, openStudio, TEST_PERSON_PATH, trackApiRequests } from "./helpers";
 
 test("consent gates a real B1 mock try-on and renders insufficient data", async ({ page }) => {
   const consoleErrors: string[] = [];
