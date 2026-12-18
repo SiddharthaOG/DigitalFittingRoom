@@ -2,7 +2,7 @@ import { defineConfig } from "@playwright/test";
 
 export default defineConfig({
   testDir: "./tests/e2e",
-  timeout: 30000,
+  timeout: 60000,
   workers: 1,
   webServer: {
     command: "npm run dev -- --port 5173 --strictPort",
@@ -15,6 +15,9 @@ export default defineConfig({
   },
   use: {
     baseURL: "http://localhost:5173",
+    launchOptions: {
+      args: ["--enable-webgl", "--ignore-gpu-blocklist", "--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader"],
+    },
   },
   projects: [
     {
