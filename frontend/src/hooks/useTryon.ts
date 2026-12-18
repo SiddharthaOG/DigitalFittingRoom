@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { createSession, createTryon, fetchGarments, getTryon } from "../lib/api";
+import { createDemoTryon, createSession, createTryon, fetchGarments, getTryon } from "../lib/api";
 import type { ApiError, ApiErrorCode, FitPayload, Garment, TimingPayload } from "../types/api";
 
 const POLL_INTERVAL_MS = 2_500;
@@ -33,7 +33,7 @@ export interface TryonFlowState {
   tryonId: string | null;
   selectedSize: string | null;
   error: string | null;
-  errorCode: ApiErrorCode | null;
+  errorCode: ApiErrorCode | "demo_unavailable" | null;
 }
 
 const INITIAL_STATE: TryonFlowState = {
@@ -268,6 +268,118 @@ function useTryonImplementation(onReveal?: () => void) {
     });
   };
 
+  const startDemoTryon = async () => {
+    lastAttemptRef.current = null;
+    const operation = operationRef.current + 1;
+    operationRef.current = operation;
+    clearPollTimers();
+    abortRef.current?.abort();
+    const controller = new AbortController();
+    abortRef.current = controller;
+    const fileName = "Bundled demo person";
+    const selectedSize = "S";
+
+    setState({
+      ...INITIAL_STATE,
+      status: "uploading",
+      fileName,
+      selectedSize,
+    });
+
+    try {
+      const demo = await createDemoTryon(controller.signal);
+      if (operationRef.current !== operation) return;
+      setState((current) => ({
+        ...current,
+        status: "processing",
+        sessionId: demo.session_id,
+        tryonId: demo.tryon_id,
+      }));
+
+      pollTimeoutRef.current = window.setTimeout(() => {
+        if (operationRef.current !== operation) return;
+        clearPollTimers();
+        controller.abort();
+        operationRef.current += 1;
+        setState((current) => ({
+          ...current,
+          status: "error",
+          error: "The fitting service took too long to respond.",
+          errorCode: "timeout",
+        }));
+      }, POLL_TIMEOUT_MS);
+
+      const poll = async () => {
+        if (operationRef.current !== operation) return;
+        try {
+          const result = await getTryon(demo.tryon_id, controller.signal);
+          if (operationRef.current !== operation) return;
+
+          if (result.status === "done") {
+            clearPollTimers();
+            setState({
+              status: "done",
+              fileName,
+              resultUrl: result.result_url ?? null,
+              fitScore: result.fit?.overall_score ?? null,
+              fit: result.fit ?? null,
+              timing: [result.upload_ms, result.tryon_ms, result.poll_total_ms, result.end_to_end_ms].some((value) => typeof value === "number")
+                ? {
+                    upload_ms: result.upload_ms,
+                    tryon_ms: result.tryon_ms,
+                    poll_total_ms: result.poll_total_ms,
+                    end_to_end_ms: result.end_to_end_ms,
+                  }
+                : null,
+              sessionId: demo.session_id,
+              tryonId: demo.tryon_id,
+              selectedSize,
+              error: null,
+              errorCode: null,
+            });
+            onRevealRef.current?.();
+            return;
+          }
+          if (result.status === "timeout") {
+            throw { error: "The fitting service took too long to respond.", code: "timeout" } satisfies ApiError;
+          }
+          if (["error", "failed", "expired"].includes(result.status)) {
+            clearPollTimers();
+            setState((current) => ({
+              ...current,
+              status: "error",
+              error: result.status === "expired" ? "The fitting session expired before completion." : "The fitting service could not create this look.",
+              errorCode: result.status === "expired" ? "validation" : "general",
+            }));
+            return;
+          }
+
+          setState((current) => ({ ...current, status: "processing" }));
+          pollTimerRef.current = window.setTimeout(poll, POLL_INTERVAL_MS);
+        } catch (error) {
+          if (operationRef.current !== operation || controller.signal.aborted) return;
+          clearPollTimers();
+          setState((current) => ({ ...current, status: "error", ...normalizeError(error) }));
+        }
+      };
+
+      pollTimerRef.current = window.setTimeout(poll, POLL_INTERVAL_MS);
+    } catch (error) {
+      if (operationRef.current !== operation || controller.signal.aborted) return;
+      clearPollTimers();
+      if (isApiError(error) && error.status === 404) {
+        setState((current) => ({
+          ...current,
+          status: "error",
+          error: "Demo unavailable — use manual upload",
+          errorCode: "demo_unavailable",
+        }));
+        return;
+      }
+      setState((current) => ({ ...current, status: "error", ...normalizeError(error) }));
+    }
+  };
+
   const retry = async () => {
     const attempt = lastAttemptRef.current;
     if (!attempt?.sessionId) return;
@@ -287,5 +399,5 @@ function useTryonImplementation(onReveal?: () => void) {
     });
   };
 
-  return { ...state, garments, garmentsLoading, garmentsError, startTryon, retry, newAttempt };
+  return { ...state, garments, garmentsLoading, garmentsError, startTryon, startDemoTryon, retry, newAttempt };
 }
