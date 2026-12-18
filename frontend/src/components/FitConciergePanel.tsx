@@ -88,6 +88,13 @@ export function FitConciergePanel({ garmentId, fitScore, selectedSize = "", fit 
   }, [onClose, reducedMotion]);
 
   useEffect(() => {
+    const previouslyFocused = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    return () => {
+      if (previouslyFocused?.isConnected) previouslyFocused.focus({ preventScroll: true });
+    };
+  }, []);
+
+  useEffect(() => {
     const thread = threadRef.current;
     if (thread) thread.scrollTo({ top: thread.scrollHeight, behavior: reducedMotion ? "auto" : "smooth" });
   }, [busy, messages, reducedMotion]);
