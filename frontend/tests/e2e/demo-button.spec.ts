@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { isLegacyPath, mockGarments, openStudio, trackApiRequests } from "./helpers";
+import { isLegacyPath, mockDemoTryonApi, mockGarments, openStudio, trackApiRequests } from "./helpers";
 
 test("one-tap demo creates and polls a mock try-on without manual consent", async ({ page }) => {
   const consoleErrors: string[] = [];
@@ -8,6 +8,7 @@ test("one-tap demo creates and polls a mock try-on without manual consent", asyn
     if (message.type() === "error") consoleErrors.push(message.text());
   });
   await mockGarments(page);
+  await mockDemoTryonApi(page);
   await openStudio(page);
 
   const demoButton = page.getByRole("button", { name: /RUN DEMO TRY-ON/ });

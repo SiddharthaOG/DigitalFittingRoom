@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { isLegacyPath, mockGarments, openStudio, TEST_PERSON_PATH, trackApiRequests } from "./helpers";
+import { isLegacyPath, mockGarments, mockManualTryonApi, openStudio, TEST_PERSON_PATH, trackApiRequests } from "./helpers";
 
 test("consent gates a real B1 mock try-on and renders insufficient data", async ({ page }) => {
   const consoleErrors: string[] = [];
@@ -8,6 +8,7 @@ test("consent gates a real B1 mock try-on and renders insufficient data", async 
     if (message.type() === "error") consoleErrors.push(message.text());
   });
   await mockGarments(page);
+  await mockManualTryonApi(page);
   await openStudio(page);
 
   const submit = page.getByRole("button", { name: /CREATE MY FITTING/ });

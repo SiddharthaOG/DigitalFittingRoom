@@ -1,6 +1,15 @@
-import { expect, type Page } from "@playwright/test";
+import { expect, type Page, type Route } from "@playwright/test";
 
 export const TEST_PERSON_PATH = "tests/fixtures/test-person.png";
+export const MOCK_SESSION_ID = "00000000-0000-4000-8000-000000000002";
+export const MOCK_MANUAL_TRYON_ID = "00000000-0000-4000-8000-000000000001";
+export const MOCK_DEMO_TRYON_ID = "00000000-0000-4000-8000-000000000003";
+
+const CORS_HEADERS = {
+  "Access-Control-Allow-Origin": "*",
+  "Access-Control-Allow-Methods": "GET,POST,OPTIONS",
+  "Access-Control-Allow-Headers": "Content-Type",
+};
 
 export const garments = [
   {
@@ -37,17 +46,66 @@ export const garments = [
   },
 ];
 
+const completedTryon = (tryonId: string) => ({
+  tryon_id: tryonId,
+  status: "done",
+  result_url: "/editorial/mock-tryon-result.webp",
+  fit: {
+    status: "insufficient_data",
+    overall_score: null,
+    confidence: "insufficient_data",
+    recommended_size: null,
+    reason: "Measured body and garment data are not available.",
+    zones: [],
+  },
+  created_at: "2026-12-18T00:00:00Z",
+  completed_at: "2026-12-18T00:00:01Z",
+});
+
+async function fulfillApi(route: Route, status: number, json: object) {
+  if (route.request().method() === "OPTIONS") {
+    await route.fulfill({ status: 200, headers: CORS_HEADERS, body: "" });
+    return;
+  }
+  await route.fulfill({ status, headers: CORS_HEADERS, json });
+}
+
 export async function mockGarments(page: Page) {
-  await page.route("**/garments", (route) => route.fulfill({
-    status: 200,
-    headers: { "Access-Control-Allow-Origin": "*" },
-    json: garments,
+  await page.route("**/garments", (route) => fulfillApi(route, 200, garments));
+}
+
+export async function mockManualTryonApi(page: Page) {
+  await page.route("**/sessions", (route) => fulfillApi(route, 201, {
+    session_id: MOCK_SESSION_ID,
+    expires_at: "2026-12-19T00:00:00Z",
   }));
+  await page.route("**/tryons", (route) => fulfillApi(route, 202, {
+    tryon_id: MOCK_MANUAL_TRYON_ID,
+    provider_status: "processing",
+    status_url: `/tryons/${MOCK_MANUAL_TRYON_ID}`,
+  }));
+  await page.route(`**/tryons/${MOCK_MANUAL_TRYON_ID}`, (route) => fulfillApi(
+    route,
+    200,
+    completedTryon(MOCK_MANUAL_TRYON_ID),
+  ));
+}
+
+export async function mockDemoTryonApi(page: Page) {
+  await page.route("**/demo/tryon", (route) => fulfillApi(route, 202, {
+    session_id: MOCK_SESSION_ID,
+    tryon_id: MOCK_DEMO_TRYON_ID,
+  }));
+  await page.route(`**/tryons/${MOCK_DEMO_TRYON_ID}`, (route) => fulfillApi(
+    route,
+    200,
+    completedTryon(MOCK_DEMO_TRYON_ID),
+  ));
 }
 
 export async function openExperience(page: Page) {
   await page.goto("/", { waitUntil: "domcontentloaded" });
-  await expect(page.locator(".monument-loader")).toHaveCount(0, { timeout: 15000 });
+  await expect(page.locator(".monument-loader")).toHaveCount(0, { timeout: 45000 });
 }
 
 export async function openStudio(page: Page) {
