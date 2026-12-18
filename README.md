@@ -1,11 +1,11 @@
-<!-- Screenshot/GIF placeholder: capture the production experience after the Stage 2 consent and catalogue UI is merged. The mock result preview is not a real try-on image. -->
+<!-- Hero screenshot/GIF placeholder: capture the current production experience after the Stage 2 B1 UI release. The mock result preview is not a real try-on image. -->
 # Digital Fitting Room
 
 **Cinematic 3D virtual fitting room — garment-to-human particle morph, consent-gated try-on orchestration, honest fit confidence.**
 
 [Live Demo](https://digital-fitting-room.vercel.app) · [Demo Video](VIDEO_URL_PLACEHOLDER) · [Architecture](docs/backend-architecture.md) · [API Contract](docs/api-contract.md)
 
-> **Current release truth:** The production API exposes the B1 job-oriented contract and a one-tap mock demo endpoint. The production web UI is still on its pre-Stage-2 compatibility flow; the catalogue, consent and B1 UI migration are being completed separately. Clothsy rendering is not live. The sample result is an explicitly labelled demo preview, not a generated garment rendering.
+> **Current release truth (2026-12-18):** Production includes the Stage 2 B1 catalogue, size selection, explicit-consent manual try-on flow, and a one-tap mock demo button. Both paths use the B1 job-oriented API; the demo button uses a bundled synthetic person with server-side pre-granted consent. Clothsy rendering is not live. The displayed result asset is an explicitly labelled mock preview, not a generated garment rendering.
 
 ## The problem
 
@@ -19,9 +19,14 @@ DigitalFittingRoom treats this as a visualization and confidence problem: make t
 
 1. Open the [live experience](https://digital-fitting-room.vercel.app).
 2. Scroll through the garment study and watch the **50,000-point garment-to-human particle transition**.
-3. Exercise the deployed mock try-on endpoint once using the PowerShell snippet below, then poll the returned job ID.
+3. In Act III, choose **RUN DEMO TRY-ON**. It uses the bundled synthetic demo person and the server-side pre-granted-consent route; no personal photo is uploaded.
+4. For the manual path, choose a garment and size, upload your own image, explicitly check the session-only consent box, then choose **CREATE MY FITTING**.
 
-**Important UI distinction:** The production web UI has not yet merged the Stage 2 B1 catalogue/consent integration, so the in-page **RUN DEMO TRY-ON** button is not available on production main yet. The backend one-tap endpoint is live now. Do not repeatedly POST it: each call creates a new demo session and job.
+The demo button calls `POST /demo/tryon` and polls `GET /tryons/{tryon_id}`. Do not repeatedly invoke the endpoint: each call creates a new demo session and job. The manual path uses `POST /sessions`, `POST /tryons`, and job polling.
+
+### Optional API-level smoke test
+
+The UI is the recommended demo path. For a direct API smoke test, exercise the endpoint once and poll the returned job ID:
 
 ~~~powershell
 $api = "https://digital-fitting-room-api.onrender.com"
@@ -90,9 +95,9 @@ Those timing values are a captured example, not a performance guarantee. The B1 
 
 Clothsy is the intended virtual try-on provider. The backend is designed to own provider credentials and mediate session/job creation, status polling, retries and idempotency. The browser must never receive the Clothsy API key.
 
-**What is live today:** the production B1 session and job contract, Neon persistence, the seeded garment catalogue, consent validation on the B1 endpoints, idempotency enforcement and the mock demo route.
+**What is live today:** the production B1 session and job contract, Neon persistence, the seeded garment catalogue, the Stage 2 catalogue/size/consent UI, idempotent manual try-on orchestration, and the one-tap mock demo route.
 
-**What is not live today:** production calls to Clothsy for image upload or try-on rendering. Production remains in mock-provider mode. The real-provider implementation is being reviewed separately in PR #23 and still requires the provider credential and sandbox contract verification. See the [Clothsy flip runbook](docs/clothsy-flip-runbook.md). Do not change the production mock flag until every runbook gate is satisfied.
+**What is not live today:** production calls to Clothsy for image upload or try-on rendering. Production remains in mock-provider mode. The real-provider implementation remains in open PR #23 and still requires the provider credential and sandbox contract verification. See the [Clothsy flip runbook](docs/clothsy-flip-runbook.md). Do not change the production mock flag until every runbook gate is satisfied.
 
 ## Architecture
 
@@ -131,14 +136,14 @@ See [backend architecture](docs/backend-architecture.md), [architecture overview
 | Editorial interface and scroll choreography | **Real** | React, R3F, Three.js, GLSL, GSAP and Lenis. |
 | Production B1 API | **Real** | Sessions, catalogue, independent try-on job IDs and status polling are deployed. |
 | Neon persistence | **Real** | Production readiness endpoint confirms a database connection; sessions and jobs are stored. |
-| Consent enforcement | **Real on B1 API** | New B1 session and try-on requests require literal true. The current production web UI still awaits Stage 2 migration. |
-| Idempotency | **Real on B1 API** | Stable key replays the same request; changed payload with the same key conflicts. Frontend retry integration is part of Stage 2. |
+| Consent enforcement | **Real on B1 API and deployed UI** | Manual fitting requires explicit consent before session creation and submission; demo consent is created server-side for the disclosed synthetic person. |
+| Idempotency | **Real on B1 API and deployed UI** | Manual try-on sends a stable key per logical attempt; automatic retry reuses that key, and changed payload with the same key conflicts. |
 | Garment size chart | **Real reference data** | Measurements are catalogue data, not body measurements or a fit prediction. |
 | Fit confidence | **Honest insufficient_data** | Score and recommended size remain null when verified measurements are unavailable. |
 | One-tap demo endpoint | **Real endpoint, mocked result** | POST /demo/tryon creates a consented synthetic demo session and one mock job. |
 | Result rendering | **Mock** | Result URL serves mock-tryon-result.webp, a labelled preview asset. |
 | Clothsy image upload and try-on | **Not live** | Provider credential/sandbox verification and B2 release gates remain outstanding. |
-| Catalogue/consent B1 web UI | **In progress** | Stage 2 branch has not yet been merged to production main. |
+| Catalogue/consent B1 web UI | **Real and deployed** | Stage 2 UI is on production main; manual fitting requires photo, garment, size and explicit consent. |
 
 ## Field notes
 
@@ -151,18 +156,18 @@ Use the [field-note template](docs/field-note-template.md) to capture the task, 
 - Clothsy processing is mocked in production; the returned preview image is not a real try-on.
 - Fit scoring is not validated. The API returns insufficient_data, overall_score: null and recommended_size: null when evidence is missing.
 - The garment size chart is reference metadata and must not be presented as a recommendation.
-- The production web UI still uses the deprecated compatibility endpoints until the Stage 2 migration is merged and verified.
-- The B1 backend keeps deprecated legacy aliases temporarily for compatibility; remove them only after the frontend migration and end-to-end verification.
+- Deprecated legacy API aliases remain server-side for backward compatibility, but the active production fitting flow uses B1 routes only.
 - Historical mock jobs created before the configurable result asset was introduced may still contain the old https://mock.com/img.jpg URL. New mock completions use the deployed preview asset; historical rows have not been backfilled.
 - There is no persistent user wardrobe or account system in the current release.
-- The current repository has backend tests but no committed frontend Playwright end-to-end suite.
+- The production Playwright suite covers the current manual and demo paths, pointer-interception regression, loader/menu/reduced-motion behavior, and 390px mobile layout; it does not constitute a real Clothsy sandbox test.
 
 ## Tests and quality gates
 
-- **Backend:** 19 pytest tests across the API and health suites.
-- **Frontend:** ESLint and TypeScript/Vite production build.
-- **CI:** GitHub Actions runs backend Ruff + pytest and frontend lint + build on pull requests to main/develop and pushes to main/develop. A backend-specific PR workflow also runs Ruff + pytest for backend changes targeting main.
-- **Not currently covered:** Playwright browser flows, automated accessibility scans, mobile visual regression, true Neon migration integration, and real Clothsy sandbox contract tests on production main.
+- **Backend:** GitHub Actions runs Ruff and pytest for the API and health suites.
+- **Frontend:** ESLint, TypeScript project build, and Vite production build.
+- **Browser E2E:** 17 Playwright tests run in Chromium at 1440×900 desktop and 390×844 mobile viewports. Coverage includes loader lifecycle, menu overlay, reduced motion, manual consent/B1 flow, the one-tap demo path, real mouse clicks for the pointer-interception regression, and mobile overflow/tap targets.
+- **CI:** The existing backend/frontend workflow runs on pull requests and pushes to `main` and `develop`; the backend-specific workflow runs for backend changes in pull requests to `main`; the Playwright E2E workflow runs on pull requests and pushes to `main`.
+- **Not covered:** automated accessibility scans, mobile visual snapshot comparison, a live Clothsy sandbox contract run, and end-to-end tests using real user imagery. Production remains on the mock provider.
 
 Run locally:
 
