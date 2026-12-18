@@ -36,7 +36,7 @@ The production API's core flow is:
 
 POST /demo/tryon wraps the synthetic mock path and returns a session_id and tryon_id for a one-request demo start.
 
-**Current integration status:** The Stage 2 frontend migration is merged and production-visible. The UI includes catalogue and size selection, explicit-consent manual fitting, B1 job polling and the one-tap **RUN DEMO TRY-ON** button. The canvas pointer-interception hotfix (PR #33) and the Playwright/demo-button release (PR #34) are also merged. Production Clothsy rendering remains mocked.
+**Current integration status:** The Stage 2 frontend migration is merged and production-visible. The UI includes catalogue and size selection, explicit-consent manual fitting, B1 job polling and the one-tap **RUN DEMO TRY-ON** button. The canvas pointer-interception hotfix (PR #33), Playwright/demo-button release (PR #34), and loader watchdog, inline demo result and retry-wiring release (PR #38) are merged. Production Clothsy rendering remains mocked.
 
 ## How we built it
 
@@ -94,7 +94,7 @@ The release runbook documents the required gates: verify provider authentication
 - The garment catalogue returns two seeded items and reference size charts.
 - The backend test suite contains **26 pytest tests**, including API, health and CORS coverage.
 - GitHub Actions runs backend Ruff + pytest and frontend ESLint + TypeScript/Vite build checks.
-- The committed browser suite contains **17 Playwright tests** across desktop and mobile Chromium, including consent/B1 routes, loader, menu, reduced motion, mobile layout, demo flow and real-mouse pointer-interception regression coverage.
+- The committed browser suite contains **21 Playwright tests** across desktop and mobile Chromium, including consent/B1 routes, loader lifecycle and stalled-model recovery, menu, reduced motion, mobile layout, demo and manual retry flows, inline demo results and real-mouse pointer-interception regression coverage.
 - The canvas pointer-interception hotfix and the Playwright/demo-button release are merged; the one-tap demo is live on production.
 - The frontend production build was independently verified from the current main source.
 - The production result asset is served from the frontend deployment and is clearly labelled as a demo preview.
@@ -103,9 +103,9 @@ Real Clothsy sandbox evidence and a two-person field-test report are still pendi
 
 ## What's next
 
-1. Finish the in-flight loader/demo UX, accessibility and deterministic-CI hardening so the production and CI stories remain aligned.
+1. Complete the remaining accessibility review and keep the production CI story green.
 2. Complete the real Clothsy sandbox contract verification and review PR #23 before any production provider flip.
-3. Expand browser coverage for retry/idempotency recovery, concierge, keyboard-only completion and network failure paths.
+3. Expand browser coverage for idempotency conflicts, concierge, keyboard-only completion and additional network failure paths.
 4. Conduct and document the two-person usability test.
 5. Record the final three-minute demo video against the hardened production build.
 6. Explore validated fit intelligence, persistent wardrobes and richer fit visualizations only when the necessary measurements and evidence exist.
