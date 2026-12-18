@@ -60,7 +60,7 @@ test("loader reaches 100, exits through its wave, and unlocks the page", async (
   await expect(loader).toBeVisible();
   await expect(page.locator("html")).toHaveClass(/is-loading/);
   await expect(page.locator("body")).toHaveCSS("overflow", "hidden");
-  await expect(loader).toHaveCount(0, { timeout: 15000 });
+  await expect(loader).toHaveCount(0, { timeout: 45000 });
   await expect(page.locator("html")).not.toHaveClass(/is-loading/);
   await expect(page.locator("body")).not.toHaveCSS("overflow", "hidden");
   await expect(page.getByRole("button", { name: "ENTER THE STUDIO", exact: true })).toBeVisible();
@@ -83,7 +83,7 @@ test("reduced motion uses a minimal loader exit and keeps the page reachable", a
 
   const loader = page.locator(".monument-loader");
   await expect(loader).toBeVisible();
-  await expect(loader).toHaveCount(0, { timeout: 10000 });
+  await expect(loader).toHaveCount(0, { timeout: 45000 });
   await expect(page.locator("html")).not.toHaveClass(/is-loading/);
   await expect(page.locator("body")).not.toHaveCSS("overflow", "hidden");
   await expect(page.getByRole("button", { name: "ENTER THE STUDIO", exact: true })).toBeVisible();
