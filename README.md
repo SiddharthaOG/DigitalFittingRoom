@@ -1,23 +1,11 @@
 <!-- Hero screenshot/GIF placeholder: capture the current production experience after the Stage 2 B1 UI release. The mock result preview is not a real try-on image. -->
+# Digital Fitting Room
 
-<p align="center">
-  <img src="frontend/public/editorial/tshirt-hanger.webp" alt="Digital Fitting Room — garment study and 50,000-point morph" width="100%" />
-</p>
+**Cinematic 3D virtual fitting room — garment-to-human particle morph, consent-gated try-on orchestration, honest fit confidence.**
 
-<h1 align="center">Digital Fitting Room</h1>
-
-<p align="center"><strong>Cinematic 3D virtual fitting room — garment-to-human particle morph, consent-gated try-on orchestration, honest fit confidence.</strong></p>
-
-<p align="center">
-  <a href="https://digital-fitting-room.vercel.app"><strong>Live Demo</strong></a> ·
-  Demo video: pending recording ·
-  <a href="docs/backend-architecture.md">Architecture</a> ·
-  <a href="docs/api-contract.md">API Contract</a>
-</p>
+[Live Demo](https://digital-fitting-room.vercel.app) · Demo video: pending recording · [Architecture](docs/backend-architecture.md) · [API Contract](docs/api-contract.md)
 
 > **Current release truth (2026-12-18):** Production includes the Stage 2 B1 catalogue, size selection, explicit-consent manual try-on flow, and a one-tap mock demo button. Both paths use the B1 job-oriented API; the demo button uses a bundled synthetic person with server-side pre-granted consent. Clothsy rendering is not live. The displayed result asset is an explicitly labelled mock preview, not a generated garment rendering.
-
----
 
 ## The problem
 
@@ -27,8 +15,6 @@ Separately, Radial's 2025 survey found that 56% of apparel and footwear brands r
 
 DigitalFittingRoom treats this as a visualization and confidence problem: make the garment-to-human transformation the centre of the experience, while keeping the backend's fit claims honest.
 
----
-
 ## Try the demo in 30 seconds
 
 1. Open the [live experience](https://digital-fitting-room.vercel.app).
@@ -37,10 +23,6 @@ DigitalFittingRoom treats this as a visualization and confidence problem: make t
 4. For the manual path, choose a garment and size, upload your own image, explicitly check the session-only consent box, then choose **CREATE MY FITTING**.
 
 The demo button calls `POST /demo/tryon` and polls `GET /tryons/{tryon_id}`. Do not repeatedly invoke the endpoint: each call creates a new demo session and job. The manual path uses `POST /sessions`, `POST /tryons`, and job polling.
-
-<p align="center">
-  <img src="docs/screenshots/fitting-space-demo.webp" alt="Act III fitting space with demo preview, reference chart, and consent state" width="90%" />
-</p>
 
 ### Optional API-level smoke test
 
@@ -64,8 +46,6 @@ $job | ConvertTo-Json -Depth 8
 ~~~
 
 Expected behaviour: the mock job reaches **done**, returns the public demo-preview asset, and reports fit confidence as **insufficient_data** with a null score and no recommended size. The endpoint creates a synthetic demo session with consent recorded as true; it is not a real user-photo upload.
-
----
 
 ## The demo case
 
@@ -116,8 +96,6 @@ Example observed production response for a completed mock demo:
 
 Those timing values are a captured example, not a performance guarantee. The B1 response exposes timing as top-level fields; the mock sample had no measured upload, provider try-on or poll subtotals. Its 6,231 ms end-to-end value describes that single observed mock job.
 
----
-
 ## How Clothsy fits into the architecture
 
 Clothsy is the intended virtual try-on provider. The backend is designed to own provider credentials and mediate session/job creation, status polling, retries and idempotency. The browser must never receive the Clothsy API key.
@@ -126,13 +104,7 @@ Clothsy is the intended virtual try-on provider. The backend is designed to own 
 
 **What is not live today:** production calls to Clothsy for image upload or try-on rendering. Production remains in mock-provider mode. The real-provider implementation remains in open PR #23 and still requires the provider credential and sandbox contract verification. See the [Clothsy flip runbook](docs/clothsy-flip-runbook.md). Do not change the production mock flag until every runbook gate is satisfied.
 
----
-
 ## Architecture
-
-<p align="center">
-  <img src="docs/screenshots/architecture-diagram.png" alt="Architecture: React/R3F frontend, FastAPI B1 API on Render, Neon PostgreSQL, mock provider boundary" width="90%" />
-</p>
 
 ~~~text
 Browser
@@ -161,8 +133,6 @@ The visual shell uses two 50,000-point particle systems in the current source. T
 
 See [backend architecture](docs/backend-architecture.md), the [aspirational architecture overview](docs/architecture/overview.md) and the current [API contract](docs/api-contract.md).
 
----
-
 ## What's real vs mocked
 
 | Capability | Status | Notes |
@@ -180,15 +150,11 @@ See [backend architecture](docs/backend-architecture.md), the [aspirational arch
 | Clothsy image upload and try-on | **Not live** | Provider credential/sandbox verification and B2 release gates remain outstanding. |
 | Catalogue/consent B1 web UI | **Real and deployed** | Stage 2 UI is on production main; manual fitting requires photo, garment, size and explicit consent. |
 
----
-
 ## Field notes
 
 **User testing has not yet been recorded in this repository.** Add findings only after two people have completed the task on a real device. Do not write placeholder quotes as if they were observed feedback.
 
 Use the [field-note template](docs/field-note-template.md) to capture the task, points of confusion, exact participant comments, changes made and any consented photo reference.
-
----
 
 ## Limits we know about
 
@@ -200,8 +166,6 @@ Use the [field-note template](docs/field-note-template.md) to capture the task, 
 - There is no persistent user wardrobe or account system in the current release.
 - The `fit_profiles` table exists in the database schema, but the current application code does not read or write fit profiles.
 - The production Playwright suite covers the current manual and demo paths, pointer-interception regression, loader/menu/reduced-motion behavior, and 390px mobile layout; it does not constitute a real Clothsy sandbox test.
-
----
 
 ## Tests and quality gates
 
@@ -269,8 +233,6 @@ npm run build
 
 The frontend template uses `VITE_API_BASE_URL=http://localhost:8000`. The backend template contains blank `DATABASE_URL` and `CLOTHSY_API_KEY` placeholders and defaults mock mode to true. Never commit local `.env` files or credentials.
 
----
-
 ## Repository map
 
 | Path | Purpose |
@@ -287,4 +249,4 @@ The frontend template uses `VITE_API_BASE_URL=http://localhost:8000`. The backen
 
 ---
 
-<p align="center"><strong>DigitalFittingRoom — visualize the garment-to-human journey before checkout.</strong></p>
+**DigitalFittingRoom — visualize the garment-to-human journey before checkout.**
