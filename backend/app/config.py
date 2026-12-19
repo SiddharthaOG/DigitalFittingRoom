@@ -25,7 +25,8 @@ class Settings(BaseSettings):
     ]
     db_pool_min_size: int = 1
     db_pool_max_size: int = 10
-    image_max_bytes: int = 10 * 1024 * 1024
+    # Clothsy API upload limit is 4 MB per JPEG/PNG.
+    image_max_bytes: int = 4 * 1024 * 1024
     session_ttl_hours: int = 24
     provider_image_ttl_hours: int = 24
     provider_image_expiry_safety_seconds: int = 300

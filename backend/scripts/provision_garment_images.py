@@ -19,7 +19,7 @@ from app.clothsy import ClothsyClient
 from app.config import settings
 
 GARMENT_IDS = ("garment-001", "garment-002")
-MAX_IMAGE_BYTES = 10 * 1024 * 1024
+MAX_IMAGE_BYTES = 4 * 1024 * 1024
 
 
 def _utcnow() -> datetime:

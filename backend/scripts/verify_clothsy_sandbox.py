@@ -137,7 +137,8 @@ def main() -> None:
     parser.add_argument(
         "--fixture",
         type=Path,
-        default=Path(__file__).resolve().parents[1] / "tests" / "fixtures" / "person-test.png",
+        required=True,
+        help="approved synthetic adult JPEG/PNG; the bundled 1x1 test fixture is not a real photo",
     )
     args = parser.parse_args()
     if not args.sandbox:
@@ -150,8 +151,12 @@ def main() -> None:
     async def execute() -> None:
         garment = await load_garment()
         fixture_bytes = args.fixture.read_bytes()
-        if not fixture_bytes:
-            raise RuntimeError("Sandbox fixture is empty")
+        if not fixture_bytes or len(fixture_bytes) > 4 * 1024 * 1024:
+            raise RuntimeError("Sandbox fixture is empty or exceeds Clothsy's 4 MB limit")
+        if not (
+            fixture_bytes.startswith(b"\x89PNG\r\n\x1a\n") or fixture_bytes.startswith(b"\xff\xd8")
+        ):
+            raise RuntimeError("Sandbox fixture must be a JPEG or PNG")
         transport = TimingTransport(httpx.AsyncHTTPTransport(retries=0))
         client = ClothsyClient(
             settings.clothsy_api_key,

@@ -1,5 +1,8 @@
 from __future__ import annotations
 
+import base64
+from pathlib import Path
+
 import httpx
 import pytest
 
@@ -10,11 +13,15 @@ from app.clothsy import (
     ProviderUnavailable,
 )
 
+FIXTURE_BASE64 = base64.b64encode(
+    (Path(__file__).parent / "fixtures" / "person-test.png").read_bytes()
+).decode("ascii")
+
 
 def make_client(handler, **kwargs):
     return ClothsyClient(
         "test-provider-key",
-        "https://clothsy.invalid",
+        "https://clothsy.invalid/api/v1",
         transport=httpx.MockTransport(handler),
         sleep=kwargs.pop("sleep", _no_sleep),
         random_fn=lambda: 0.0,
@@ -30,7 +37,7 @@ async def _no_sleep(_delay: float) -> None:
 async def test_client_uses_distinct_connect_read_write_and_pool_timeouts():
     client = ClothsyClient(
         "key",
-        "https://clothsy.invalid",
+        "https://clothsy.invalid/api/v1",
         connect_timeout=1.0,
         read_timeout=2.0,
         write_timeout=3.0,
@@ -115,7 +122,7 @@ async def test_get_retry_elapsed_time_cap_stops_before_next_attempt():
 
     client = ClothsyClient(
         "key",
-        "https://clothsy.invalid",
+        "https://clothsy.invalid/api/v1",
         transport=httpx.MockTransport(handler),
         sleep=sleep,
         monotonic=monotonic,
@@ -142,15 +149,17 @@ async def test_create_retries_retryable_response_with_exact_same_idempotency_key
         attempts += 1
         seen_keys.append(request.headers["Idempotency-Key"])
         assert request.method == "POST"
-        assert request.url.path == "/tryons"
+        assert request.url.path == "/api/v1/tryons"
         body = request.read()
+        assert b'"personImageId":"person-image-1"' in body
+        assert b'"garmentImageId":"garment-image-1"' in body
         assert b'"consent":true' in body
-        assert b'"garment_title":"The Everyday Tee"' in body
+        assert b'"title":"The Everyday Tee"' in body
         if attempts == 1:
             return httpx.Response(503)
         if attempts == 2:
             return httpx.Response(429, headers={"Retry-After": "0"})
-        return httpx.Response(202, json={"tryon_id": "provider-job-1"})
+        return httpx.Response(202, json={"id": "provider-job-1", "status": "pending"})
 
     client = make_client(handler)
     try:
@@ -169,27 +178,49 @@ async def test_create_retries_retryable_response_with_exact_same_idempotency_key
 
 
 @pytest.mark.asyncio
-async def test_create_timeout_is_ambiguous_and_never_blindly_retried():
+async def test_create_timeout_retries_with_the_same_idempotency_key():
     attempts = 0
+    seen_keys = []
 
-    def handler(_request: httpx.Request) -> httpx.Response:
+    def handler(request: httpx.Request) -> httpx.Response:
         nonlocal attempts
         attempts += 1
-        raise httpx.ReadTimeout("simulated ambiguous timeout")
+        seen_keys.append(request.headers["Idempotency-Key"])
+        if attempts == 1:
+            raise httpx.ReadTimeout("simulated ambiguous timeout")
+        return httpx.Response(202, json={"id": "provider-job-recovered", "status": "pending"})
 
-    client = make_client(handler, max_attempts=5)
+    client = make_client(handler, max_attempts=2)
     try:
-        with pytest.raises(ProviderTimeout):
+        provider_id = await client.create_tryon(
+            "person-1",
+            "garment-1",
+            "The Everyday Tee",
+            consent=True,
+            idempotency_key="stable-key-timeout",
+        )
+    finally:
+        await client.aclose()
+    assert provider_id == "provider-job-recovered"
+    assert attempts == 2
+    assert seen_keys == ["stable-key-timeout", "stable-key-timeout"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("invalid_key", ["short", "contains spaces", "x" * 129, "period.key"])
+async def test_create_rejects_idempotency_keys_outside_clothsy_contract(invalid_key):
+    client = make_client(lambda _request: httpx.Response(202, json={"id": "unused"}))
+    try:
+        with pytest.raises(ValueError, match="Idempotency-Key"):
             await client.create_tryon(
-                "person-1",
-                "garment-1",
+                "person-image",
+                "garment-image",
                 "The Everyday Tee",
                 consent=True,
-                idempotency_key="stable-key-timeout",
+                idempotency_key=invalid_key,
             )
     finally:
         await client.aclose()
-    assert attempts == 1
 
 
 @pytest.mark.asyncio
@@ -204,7 +235,7 @@ async def test_upload_post_is_never_automatically_retried():
     client = make_client(handler, max_attempts=5)
     try:
         with pytest.raises(ProviderUnavailable):
-            await client.upload_image("ZmFrZQ==", "person")
+            await client.upload_image(FIXTURE_BASE64, "person")
     finally:
         await client.aclose()
     assert attempts == 1
@@ -303,12 +334,19 @@ async def test_unknown_provider_status_is_rejected():
 @pytest.mark.asyncio
 async def test_image_upload_parses_provider_image_id():
     def handler(request: httpx.Request) -> httpx.Response:
-        assert request.url.path == "/images"
-        return httpx.Response(201, json={"data": {"image_id": "provider-image-1"}})
+        assert request.url.path == "/api/v1/images"
+        assert request.headers["content-type"].startswith("multipart/form-data;")
+        body = request.read()
+        assert b'name="file"' in body
+        assert b"image/png" in body
+        return httpx.Response(
+            201,
+            json={"id": "provider-image-1", "expiresAt": "2026-12-20T00:00:00.000Z"},
+        )
 
     client = make_client(handler)
     try:
-        image_id = await client.upload_image("ZmFrZQ==", "person")
+        image_id = await client.upload_image(FIXTURE_BASE64, "person")
     finally:
         await client.aclose()
     assert image_id == "provider-image-1"

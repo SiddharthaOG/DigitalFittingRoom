@@ -1,9 +1,12 @@
 from __future__ import annotations
 
 import asyncio
+import base64
+import binascii
 import email.utils
 import logging
 import random
+import re
 import time
 from datetime import datetime, timezone
 from typing import Any, Callable
@@ -45,9 +48,9 @@ class ClothsyClient:
     """HTTP adapter with explicit timeouts and operation-specific retry rules.
 
     Image upload is a non-idempotent POST and is never retried automatically.
-    Try-on creation is retried only for explicit 429/5xx responses, reusing the
-    exact caller-supplied Idempotency-Key. Network and timeout failures are
-    ambiguous and are surfaced without automatic resubmission.
+    Try-on creation retries retryable responses and transport failures only
+    with the exact same Idempotency-Key. Clothsy guarantees same-key replay
+    returns the original try-on rather than charging for a duplicate.
     """
 
     def __init__(
@@ -71,7 +74,7 @@ class ClothsyClient:
         if max_attempts < 1 or max_elapsed_seconds <= 0:
             raise ValueError("Provider retry limits must be positive")
         self._client = httpx.AsyncClient(
-            base_url=base_url.rstrip("/"),
+            base_url=base_url.rstrip("/") + "/",
             headers={
                 "Authorization": f"Bearer {api_key}",
                 "Accept": "application/json",
@@ -183,13 +186,11 @@ class ClothsyClient:
                     timeout=remaining,
                 )
             except (httpx.TimeoutException, TimeoutError) as exc:
-                # A POST may have reached Clothsy. Even with an idempotency key,
-                # an ambiguous transport failure is not blindly retried here.
-                if (
-                    method.upper() == "GET"
-                    and retry_network_errors
-                    and attempt + 1 < self._max_attempts
-                ):
+                # Retrying is safe only for POSTs carrying the same provider key.
+                retryable_method = method.upper() == "GET" or (
+                    method.upper() == "POST" and bool(idempotency_key)
+                )
+                if retry_network_errors and retryable_method and attempt + 1 < self._max_attempts:
                     delay = self._backoff(attempt)
                     if self._monotonic() - started + delay >= self._max_elapsed:
                         raise ProviderTimeout("Clothsy retry elapsed-time limit exceeded") from exc
@@ -200,11 +201,10 @@ class ClothsyClient:
                     "Clothsy request timed out; provider outcome may be unknown"
                 ) from exc
             except httpx.NetworkError as exc:
-                if (
-                    method.upper() == "GET"
-                    and retry_network_errors
-                    and attempt + 1 < self._max_attempts
-                ):
+                retryable_method = method.upper() == "GET" or (
+                    method.upper() == "POST" and bool(idempotency_key)
+                )
+                if retry_network_errors and retryable_method and attempt + 1 < self._max_attempts:
                     delay = self._backoff(attempt)
                     if self._monotonic() - started + delay >= self._max_elapsed:
                         raise ProviderTimeout("Clothsy retry elapsed-time limit exceeded") from exc
@@ -244,11 +244,31 @@ class ClothsyClient:
             raise ValueError("Image payload must not be empty")
         if kind not in {"person", "garment"}:
             raise ValueError("Image kind must be person or garment")
+        encoded = (
+            image_base64.split(",", 1)[1]
+            if image_base64.startswith("data:") and "," in image_base64
+            else image_base64
+        )
+        try:
+            image_bytes = base64.b64decode(encoded, validate=True)
+        except (ValueError, binascii.Error) as exc:
+            raise ValueError("Image payload must be valid base64") from exc
+        if not image_bytes:
+            raise ValueError("Image payload must not be empty")
+        if len(image_bytes) > 4 * 1024 * 1024:
+            raise ValueError("Clothsy images must not exceed 4 MB")
+        if image_bytes.startswith(b"\x89PNG\r\n\x1a\n"):
+            extension, media_type = "png", "image/png"
+        elif image_bytes.startswith(b"\xff\xd8"):
+            extension, media_type = "jpg", "image/jpeg"
+        else:
+            raise ValueError("Clothsy accepts JPEG or PNG images only")
+
         try:
             response = await asyncio.wait_for(
                 self._client.post(
-                    "/images",
-                    json={"image": image_base64, "kind": kind},
+                    "images",
+                    files={"file": (f"clothsy-{kind}.{extension}", image_bytes, media_type)},
                 ),
                 timeout=self._max_elapsed,
             )
@@ -276,19 +296,20 @@ class ClothsyClient:
     ) -> str:
         if consent is not True:
             raise ValueError("Explicit consent is required at the provider boundary")
-        if not idempotency_key or len(idempotency_key) < 8:
-            raise ValueError("A stable idempotency key is required")
+        if re.fullmatch(r"[A-Za-z0-9_-]{8,128}", idempotency_key or "") is None:
+            raise ValueError("Clothsy Idempotency-Key must be 8-128 allowed characters")
         response = await self._request_with_retry(
             "POST",
-            "/tryons",
+            "tryons",
             json_body={
-                "person_image_id": person_image_id,
-                "garment_image_id": garment_image_id,
-                "garment_title": garment_title,
+                "personImageId": person_image_id,
+                "garmentImageId": garment_image_id,
+                "title": garment_title,
                 "consent": True,
             },
             idempotency_key=idempotency_key,
-            retry_network_errors=False,
+            # Clothsy guarantees same-key replay returns the original job.
+            retry_network_errors=True,
         )
         self._raise_status(response)
         data = self._payload(response)
@@ -302,7 +323,7 @@ class ClothsyClient:
             raise ValueError("provider_tryon_id is required")
         response = await self._request_with_retry(
             "GET",
-            f"/tryons/{provider_tryon_id}",
+            f"tryons/{provider_tryon_id}",
             retry_network_errors=True,
         )
         self._raise_status(response)
@@ -328,9 +349,9 @@ class ClothsyClient:
         }
         if raw_status not in statuses:
             raise ProviderMalformedResponse("Clothsy returned an unknown job status")
-        result_url = data.get("result_url") or data.get("image_url")
+        result_url = data.get("resultUrl") or data.get("result_url") or data.get("image_url")
         if result_url is not None and (
-            not isinstance(result_url, str) or not result_url.startswith(("https://", "http://"))
+            not isinstance(result_url, str) or not result_url.startswith("https://")
         ):
             raise ProviderMalformedResponse("Clothsy returned an invalid result URL")
         return {"status": statuses[raw_status], "result_url": result_url}

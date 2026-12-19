@@ -441,6 +441,21 @@ def test_idempotency_key_cannot_be_reused_for_different_payload(client):
     assert conflict.json()["code"] == "IDEMPOTENCY_CONFLICT"
 
 
+@pytest.mark.parametrize("invalid_key", ["short", "contains spaces", "x" * 129, "period.key"])
+def test_rejects_provider_idempotency_keys_outside_clothsy_contract(client, invalid_key):
+    test_client, _ = client
+    session = create_session(test_client)
+    payload = {
+        "session_id": str(session["session_id"]),
+        "garment_id": "garment-001",
+        "garment_title": "The Everyday Tee",
+        "consent": True,
+        "idempotency_key": invalid_key,
+    }
+    response = test_client.post("/tryons", json=payload)
+    assert response.status_code == 422
+
+
 def test_tryon_status_is_scoped_to_app_job_id(client):
     test_client, _ = client
     session = create_session(test_client)

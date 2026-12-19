@@ -1,6 +1,9 @@
 from __future__ import annotations
 
+import base64
+import json
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
 
 import httpx
 import pytest
@@ -8,6 +11,9 @@ import pytest
 from app.clothsy import ClothsyClient
 from scripts.provision_garment_images import provision_garment
 from scripts.verify_clothsy_sandbox import TimingTransport, run_sandbox_flow
+
+IMAGE_BYTES = (Path(__file__).parent / "fixtures" / "person-test.png").read_bytes()
+IMAGE_BASE64 = base64.b64encode(IMAGE_BYTES).decode("ascii")
 
 
 class FakeAcquire:
@@ -54,7 +60,7 @@ class FakePool:
 
 @pytest.mark.asyncio
 async def test_garment_provisioning_uploads_once_and_persists_metadata():
-    image = b"approved-garment-fixture"
+    image = IMAGE_BYTES
     calls = []
 
     def asset_handler(request):
@@ -63,13 +69,18 @@ async def test_garment_provisioning_uploads_once_and_persists_metadata():
 
     def provider_handler(request):
         calls.append(request)
-        assert request.method == "POST" and request.url.path == "/images"
-        assert b'"kind":"garment"' in request.read()
-        return httpx.Response(201, json={"data": {"image_id": "provider-garment-1"}})
+        assert request.method == "POST" and request.url.path == "/api/v1/images"
+        assert request.headers["content-type"].startswith("multipart/form-data;")
+        body = request.read()
+        assert b'name="file"' in body
+        return httpx.Response(
+            201,
+            json={"id": "provider-garment-1", "expiresAt": "2026-12-20T00:00:00.000Z"},
+        )
 
     pool = FakePool()
     provider = ClothsyClient(
-        "test-key", "https://clothsy.test", transport=httpx.MockTransport(provider_handler)
+        "test-key", "https://clothsy.test/api/v1", transport=httpx.MockTransport(provider_handler)
     )
     assets = httpx.AsyncClient(transport=httpx.MockTransport(asset_handler))
     try:
@@ -92,7 +103,7 @@ async def test_garment_provisioning_uploads_once_and_persists_metadata():
 
 @pytest.mark.asyncio
 async def test_garment_provisioning_dry_run_never_calls_provider_or_writes():
-    image = b"approved-garment-fixture"
+    image = IMAGE_BYTES
 
     def asset_handler(_request):
         return httpx.Response(200, content=image)
@@ -120,26 +131,33 @@ async def test_sandbox_verification_uses_one_upload_one_tryon_and_polls_to_compl
 
     def handler(request):
         events.append((request.method, request.url.path))
-        if request.method == "POST" and request.url.path == "/images":
-            return httpx.Response(201, json={"image_id": "person-image-1"})
-        if request.method == "POST" and request.url.path == "/tryons":
-            body = request.read()
-            assert b'"consent":true' in body
-            assert b'"garment_title":"The Everyday Tee"' in body
-            return httpx.Response(202, json={"tryon_id": "provider-job-1"})
-        if request.method == "GET" and request.url.path == "/tryons/provider-job-1":
+        if request.method == "POST" and request.url.path == "/api/v1/images":
+            assert request.headers["content-type"].startswith("multipart/form-data;")
+            assert b'name="file"' in request.read()
             return httpx.Response(
-                200, json={"status": "completed", "result_url": "https://result.example/fit.webp"}
+                201,
+                json={"id": "person-image-1", "expiresAt": "2026-12-20T00:00:00.000Z"},
+            )
+        if request.method == "POST" and request.url.path == "/api/v1/tryons":
+            body = json.loads(request.read())
+            assert body["consent"] is True
+            assert body["personImageId"] == "person-image-1"
+            assert body["garmentImageId"] == "garment-image-1"
+            assert body["title"] == "The Everyday Tee"
+            return httpx.Response(202, json={"id": "provider-job-1", "status": "pending"})
+        if request.method == "GET" and request.url.path == "/api/v1/tryons/provider-job-1":
+            return httpx.Response(
+                200, json={"status": "success", "resultUrl": "https://result.example/fit.webp"}
             )
         raise AssertionError(f"Unexpected provider request: {request.method} {request.url}")
 
     timing = TimingTransport(httpx.MockTransport(handler))
-    client = ClothsyClient("test-key", "https://clothsy.test", transport=timing)
+    client = ClothsyClient("test-key", "https://clothsy.test/api/v1", transport=timing)
     try:
         result = await run_sandbox_flow(
             client,
             {"provider_image_id": "garment-image-1", "title": "The Everyday Tee"},
-            "c3ludGhldGljLWltYWdl",
+            IMAGE_BASE64,
             timeout_seconds=5,
             poll_interval_seconds=0,
         )
@@ -147,7 +165,11 @@ async def test_sandbox_verification_uses_one_upload_one_tryon_and_polls_to_compl
         await client.aclose()
     assert result["status"] == "completed"
     assert result["result_url"] == "https://result.example/fit.webp"
-    assert events == [("POST", "/images"), ("POST", "/tryons"), ("GET", "/tryons/provider-job-1")]
+    assert events == [
+        ("POST", "/api/v1/images"),
+        ("POST", "/api/v1/tryons"),
+        ("GET", "/api/v1/tryons/provider-job-1"),
+    ]
     assert [event["status"] for event in timing.events] == [201, 202, 200]
 
 

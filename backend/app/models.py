@@ -24,7 +24,7 @@ class TryOnCreateRequest(BaseModel):
     garment_id: str = Field(min_length=1, max_length=255)
     garment_title: str = Field(min_length=1, max_length=255)
     consent: Literal[True]
-    idempotency_key: str = Field(min_length=8, max_length=255)
+    idempotency_key: str = Field(min_length=8, max_length=128, pattern=r"^[A-Za-z0-9_-]{8,128}$")
 
 
 class FitAssessment(BaseModel):
