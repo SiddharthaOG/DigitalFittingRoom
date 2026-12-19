@@ -1,55 +1,46 @@
-# Clothsy real-mode flip runbook
+# Clothsy real-mode release runbook
 
-**Current status: CONTRACT VERIFIED; RELEASE NOT READY TO FLIP.** Keep `USE_MOCK_CLOTHSY=true` on the production `digital-fitting-room-api` service. The published Clothsy API docs specify `https://api.clothsyai.fabricvton.com/api/v1`, Bearer authentication, multipart `POST /images` with one `file` field (JPEG/PNG, 4 MB max), JSON `POST /tryons` with `personImageId` / `garmentImageId` / `title` / `consent` plus an `Idempotency-Key`, then `GET /tryons/{id}` returning `status` and `resultUrl`. The published docs show a `clothsy_live_?` key example and do not document a separate sandbox hostname. Confirm the received key type before any real-provider call.
+**Current status: PROVIDER CONTRACT VERIFIED; PRODUCTION RELEASE STILL IN MOCK MODE.** The configured local key has a production/live prefix. The published API documentation specifies only the production API origin and does not document a separate sandbox hostname or sandbox-key format. Do not run the sandbox verification script with this production key.
+
+## Verified provider contract
+
+- API origin: `https://api.clothsyai.fabricvton.com/api/v1`
+- Authentication: `Authorization: Bearer <key>`; the key is server-side only and must never enter the browser, mobile bundle, logs, or repository.
+- Upload: `POST /images`, multipart field `file`, JPEG or PNG up to 4 MB. The response contains `id` and authoritative `expiresAt`; uploaded IDs work for 24 hours and may be up to 600 characters.
+- Try-on: `POST /tryons`, JSON fields `personImageId`, `garmentImageId`, optional `title` (max 120 chars), and required `consent: true`; include an `Idempotency-Key` of 8–128 allowed characters. Reuse the exact same key when retrying the same request.
+- Poll: `GET /tryons/{id}`; terminal statuses are `success` and `failed`, with `resultUrl` on success.
+- Billing: image uploads are free; a completed try-on costs one credit and failed try-ons are refunded automatically.
+- Official references: [API overview](https://clothsyai.fabricvton.com/docs/api/), [upload endpoint](https://clothsyai.fabricvton.com/docs/api/endpoints/upload-image), [create try-on](https://clothsyai.fabricvton.com/docs/api/endpoints/create-try-on), [get try-on](https://clothsyai.fabricvton.com/docs/api/endpoints/get-try-on).
 
 ## Required release sequence
 
-Complete these steps in order. Receipt of a key alone does not authorize a mode flip.
+Keep `USE_MOCK_CLOTHSY=true` until every gate below is complete. The live key alone does not authorize the mode flip.
 
-1. **Confirm key environment.** The published provider docs show the production API origin `https://api.clothsyai.fabricvton.com/api/v1` and Bearer auth; examples use `clothsy_live_?`. No separate sandbox origin or test-key prefix is described in the published API reference. Confirm whether the issued key is live or sandbox with Clothsy/account details. If it is live, use the published production URL; if a sandbox key was specifically issued, obtain its exact supported API origin from Clothsy instead of guessing. Keep the key in a secret store or secure shell environment; never commit, log, or print it.
+1. **Merge and deploy backend B2.** Confirm PR #23 has a clean merge base, all required CI and code-quality checks pass, and merge with a merge commit (not squash). Keep `feat/backend-b2-real-clothsy` after merge. Let the production Render service `digital-fitting-room-api` deploy from `main`; do not touch preview/develop services. Confirm `/health` and `/ready` while mock mode is still enabled.
 
-2. **Apply migration 0003 to production Neon.** First confirm B2 PR is reviewed, merged to `main`, deployed, and the production schema backup/snapshot is current. Then apply the migration once, transactionally:
+2. **Back up and test migration 0003 on an isolated production clone.** Create a named snapshot branch from Neon production. Prepare an isolated clone from the current production branch, apply `backend/migrations/0003_clothsy_provider_orchestration.sql` there, and verify all new columns, widened provider-ID text columns, `provider_image_cache`, its expiry index, submission-state constraints/indexes, and existing B1 rows. Do not proceed if the test migration or data checks fail.
 
-   ```powershell
-   psql "$env:DATABASE_URL" -v ON_ERROR_STOP=1 -f backend/migrations/0003_clothsy_provider_orchestration.sql
-   ```
+3. **Apply migration 0003 to production.** Only after the isolated clone passes, apply the same migration transactionally to the production branch. Verify the production schema and confirm legacy rows were preserved. Keep the backup branch until the release and rollback window are complete.
 
-   Verify the new garment hash/upload/expiry columns, `provider_image_cache`, cache expiry index, and provider submission-state columns/indexes. Never apply this migration to production before explicit release approval.
+4. **Dry-run garment provisioning.** From the deployed B2 backend environment, run `python scripts/provision_garment_images.py --dry-run` with production `DATABASE_URL`. This must perform no Clothsy request and no database write. It downloads and validates only the two approved catalogue assets, normalizes supported WebP assets to PNG, hashes the exact bytes to be uploaded, and checks cache state. Review both `garment-001` and `garment-002` before the real run.
 
-3. **Run garment provisioning against production; dry-run first.** From the `backend` directory, with production `DATABASE_URL` and the verified sandbox key/base URL in the secure shell environment:
+5. **Provision the two catalogue images.** Run `python scripts/provision_garment_images.py` using the production key and production API origin. This operation uploads only the two approved catalogue garment images; it does not create a try-on or consume a try-on credit. Persist the provider's exact `expiresAt` response. Verify both garment rows have non-null provider IDs, 64-character hashes, upload timestamps, and unexpired provider expiry timestamps, plus matching cache entries. Stop if either row is incomplete or has less than five minutes of validity.
 
-   ```powershell
-   python scripts/provision_garment_images.py --dry-run
-   python scripts/provision_garment_images.py
-   ```
+6. **Configure production Render while still in mock mode.** On the production `digital-fitting-room-api` service only, set `CLOTHSY_BASE_URL=https://api.clothsyai.fabricvton.com/api/v1` and the verified production `CLOTHSY_API_KEY` as a secret. Confirm `USE_MOCK_CLOTHSY=true`, deploy, and verify `/health` and `/ready` again. Do not set `VITE_CONCIERGE_LIVE`, enable Groq, or change any frontend feature flags.
 
-   The dry-run downloads and hashes the two approved catalogue assets, checks the provider-image cache, and performs no provider call or database write. Review its output before the second command. The real run uploads only when no valid cached reference exists; image uploads are not automatically retried.
+7. **Flip the production service to real mode.** After steps 1–6 pass, set `USE_MOCK_CLOTHSY=false` on the production main-tracking Render service only and deploy. Verify health and readiness before sending a try-on request. Do not modify develop, preview, or Kimi's isolated worktrees.
 
-4. **Verify provider image IDs and expiry for both garments.** Query the production catalogue and confirm `garment-001` and `garment-002` each have non-null `provider_image_id`, a 64-character SHA-256 `provider_image_hash`, `provider_image_uploaded_at`, and `provider_image_expires_at` more than five minutes in the future. Confirm matching `provider_image_cache` entries. Stop if either row is incomplete or expired.
+8. **Run exactly one B1 production smoke test.** Use the B1 production UI and one approved test image of an adult who has explicitly consented to Clothsy processing. Confirm the `POST /sessions`, `POST /tryons`, and `GET /tryons/{tryon_id}` flow; capture HTTP statuses, provider timings, terminal success, HTTPS `resultUrl`, fit/timing payload, browser rendering, and absence of console errors. Do not use the bundled placeholder or tiny test fixture as a person photo. Do not create additional live jobs during the smoke.
 
-5. **Run provider verification only against a confirmed test environment.** Run the sandbox script only if Clothsy has confirmed a sandbox key and sandbox origin. The fixture must be an approved synthetic adult JPEG/PNG, under 4 MB; the bundled 1x1 pixel fixture is only for MockTransport tests. From `backend`:
+9. **Rollback immediately if the live smoke fails.** Set `USE_MOCK_CLOTHSY=true` on the production service and redeploy. Verify `/health`, `/ready`, and one mock flow. Preserve redacted diagnostics; never retain Authorization headers, API keys, or personal image data in logs.
 
-   ```powershell
-   python scripts/verify_clothsy_sandbox.py --sandbox --fixture C:\path\to\approved-synthetic-adult.png
-   ```
+10. **Post-success cleanup only.** After a successful live smoke and rollback window, remove the legacy `CLOTHSY_MOCK` variable from the production service if the deployed code no longer reads it. Update the backend architecture and release notes with the deployed commit, activation date, migration number, provider image provisioning, and smoke-test evidence. Do not describe real mode as active before the successful production smoke.
 
-   This intentionally performs exactly one person POST /images, one POST /tryons, and polls the returned provider ID for up to 60 seconds. Confirm all request status codes, timings, terminal completed status, and a valid HTTPS result URL. Never run it without --sandbox; never use a real person's image without their explicit consent. Do not run this script against the production origin.
+## Safety gates
 
-6. **If all previous checks pass, flip `USE_MOCK_CLOTHSY=false` on `digital-fitting-room-api` (main service only).** Confirm the service is the production main-tracking API, that the verified production key/base URL are configured server-side, and that the migration and both garment references are ready. Do not change preview/staging services as part of this step.
-
-7. **Smoke-test one real try-on through the production frontend.** Use a consenting test participant and an approved test image. Confirm B1 `POST /sessions`, `POST /tryons`, and `GET /tryons/{tryon_id}` requests; capture status codes, provider timings, final result URL, and error/fit payload. Limit the release smoke test to one real job.
-
-8. **Rollback immediately if the real smoke test fails: flip `USE_MOCK_CLOTHSY=true` and redeploy.** Verify `/health`, `/ready`, and a single mock flow after rollback. Preserve logs and the failing provider response (with credentials and personal image data redacted).
-
-9. **Remove the legacy `CLOTHSY_MOCK` environment variable on the main service.** Do this only after the successful real-mode smoke test and rollback window. `USE_MOCK_CLOTHSY` is the canonical setting. Do not remove the variable before confirming the deployed application no longer depends on it.
-
-10. **Update `docs/backend-architecture.md` to note real mode active.** Record deployment commit, activation date, verified Clothsy contract version, migration number, provider image provisioning, and smoke-test evidence. Do not mark real mode active before successful production verification.
-
-## Safety and idempotency notes
-
-- `backend/scripts/provision_garment_images.py --dry-run` is safe for checking image hashes/cache state; it does not call Clothsy or write to Neon.
-- `backend/scripts/verify_clothsy_sandbox.py` requires `--sandbox`; its normal execution is a real external sandbox test. Its tests use `httpx.MockTransport` and never contact Clothsy.
-- Never use `garment_id` as a provider image ID or a client-supplied title as the authoritative garment title.
-- The seeded garment rows intentionally start with `provider_image_id = NULL`. A real-mode try-on must not proceed until both approved catalogue rows have verified, unexpired provider references.
-- Keep user images out of catalogue provisioning and sandbox fixtures. Never log API keys, Authorization headers, or image bodies.
-- Migration 0003 must be exercised on a fresh isolated Neon clone of production before it is applied to the production branch. Record the schema and seeded-row checks in the release report.
+- There is no documented sandbox host in the published API reference. Do not guess one and do not run `backend/scripts/verify_clothsy_sandbox.py` with this live key. If Clothsy later supplies a distinct sandbox key and exact sandbox origin, verify that separate environment before use.
+- The provisioning dry-run makes no provider calls and no database writes. The real provisioning run uploads only the two approved catalogue images; image upload is documented as free.
+- Provider image IDs are opaque and may be up to 600 characters. Store them without truncation. Trust the provider's `expiresAt`; do not manufacture an expiry time from a local 24-hour assumption.
+- Never upload a shopper/person image before consent. The real smoke must use an adult participant who has agreed to the photo being used for virtual try-on.
+- The single completed real try-on consumes one credit. Clothsy documents that failed try-ons are refunded automatically.
+- Do not remove the production migration snapshot or change legacy environment flags until the release and rollback window is complete.

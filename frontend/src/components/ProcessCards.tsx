@@ -17,6 +17,7 @@ function ProcessDiagram({ index }: { index: number }) {
 export function ProcessCards() {
   return (
     <section className="process-section" id="process" aria-labelledby="process-title">
+      <span id="how-it-works" className="section-anchor" aria-hidden="true" />
       <div className="section-meta"><span>02 / THE PROCESS</span><span>THREE STEPS. A CLEARER CHOICE.</span></div>
       <div className="process-intro">
         <h2 id="process-title"><span className="reveal-mask"><span data-reveal>From possibility</span></span><span className="reveal-mask"><em data-reveal>to personal.</em></span></h2>

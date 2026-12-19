@@ -46,8 +46,25 @@ class MemoryConnection:
                 "provider_image_uploaded_at": now,
                 "provider_image_expires_at": now + timedelta(hours=24),
                 "sizes": ["S", "M", "L"],
+                "size_chart": json.dumps(
+                    {
+                        "unit": "cm",
+                        "sizes": {"S": {"chest": 96}, "M": {"chest": 102}, "L": {"chest": 108}},
+                    }
+                ),
                 "style_tag": "everyday",
             }
+        }
+        self.garments["garment-001"] = {
+            "garment_id": "garment-001",
+            "title": "The Everyday Tee",
+            "image_url": "https://cdn.example/tee.webp",
+            "provider_image_id": "clothsy-garment-001",
+            "provider_image_uploaded_at": now,
+            "provider_image_expires_at": now + timedelta(hours=24),
+            "sizes": ["S", "M", "L", "XL"],
+            "size_chart": json.dumps({"unit": "cm", "sizes": {}}),
+            "style_tag": "everyday",
         }
         self.jobs = {}
         self.idempotency = {}
@@ -205,7 +222,55 @@ class MemoryConnection:
             return {"fit_payload": row["fit_payload"]}
 
         if "update tryon_results" in compact and "returning status, provider_status" in compact:
-            return None
+            row = self.jobs.get(args[0])
+            if row is None or row["status"] != "processing":
+                return None
+            elapsed = (datetime.now(UTC) - row["created_at"]).total_seconds()
+            if elapsed < args[2]:
+                return None
+            row.update(
+                {
+                    "status": "done",
+                    "provider_status": "completed",
+                    "result_url": args[1],
+                    "completed_at": datetime.now(UTC),
+                    "end_to_end_ms": max(0, int(elapsed * 1000)),
+                    "updated_at": datetime.now(UTC),
+                }
+            )
+            return {
+                key: row[key]
+                for key in (
+                    "status",
+                    "provider_status",
+                    "result_url",
+                    "fit_payload",
+                    "created_at",
+                    "completed_at",
+                    "upload_ms",
+                    "tryon_ms",
+                    "poll_total_ms",
+                    "end_to_end_ms",
+                )
+            }
+
+        if "update tryon_results" in compact and "where id = (" in compact:
+            jobs = [job for job in self.jobs.values() if job["session_id"] == args[0]]
+            if not jobs:
+                return None
+            row = max(jobs, key=lambda job: job["created_at"])
+            elapsed = (datetime.now(UTC) - row["created_at"]).total_seconds()
+            if row["status"] != "processing" or elapsed < 5:
+                return None
+            row.update(
+                {
+                    "status": "done",
+                    "provider_status": "completed",
+                    "result_url": args[1],
+                    "completed_at": datetime.now(UTC),
+                }
+            )
+            return {"status": row["status"], "result_url": row["result_url"]}
 
         if "select status, result_url from tryon_results" in compact:
             jobs = [job for job in self.jobs.values() if job["session_id"] == args[0]]
@@ -316,7 +381,10 @@ class FakeClothsy:
 
     async def upload_image(self, image_base64, kind):
         self.upload_calls.append((image_base64, kind))
-        return f"provider-image-{len(self.upload_calls)}"
+        return (
+            f"provider-image-{len(self.upload_calls)}",
+            datetime.now(UTC) + timedelta(hours=24),
+        )
 
     async def create_tryon(
         self, person_image_id, garment_image_id, garment_title, *, consent, idempotency_key
@@ -746,3 +814,66 @@ def test_stale_submitting_state_is_recovered_after_process_crash(client, monkeyp
     assert provider.create_calls[0][-1] == "stale-submission-recovery-key"
     assert job["provider_submission_state"] == "submitted"
     assert job["provider_submission_attempts"] == 2
+
+
+def test_demo_tryon_creates_one_consent_gated_mock_job(client):
+    test_client, connection = client
+    response = test_client.post("/demo/tryon")
+    assert response.status_code == 202, response.text
+    body = response.json()
+    session_id = __import__("uuid").UUID(body["session_id"])
+    tryon_id = __import__("uuid").UUID(body["tryon_id"])
+    assert connection.sessions[session_id]["consent"] is True
+    assert len(connection.jobs) == 1
+    job = connection.jobs[tryon_id]
+    assert job["garment_id"] == "garment-001"
+    assert job["idempotency_key"].startswith("demo-")
+
+
+def test_demo_tryon_is_disabled_outside_mock_mode(client, monkeypatch):
+    test_client, connection = client
+    monkeypatch.setattr(settings, "use_mock_clothsy", False)
+    response = test_client.post("/demo/tryon")
+    assert response.status_code == 503
+    assert connection.sessions == {}
+    assert connection.jobs == {}
+
+
+def test_b1_mock_completion_uses_configured_result_url(client, monkeypatch):
+    test_client, connection = client
+    result_url = "https://digital-fitting-room.vercel.app/editorial/mock-tryon-result.webp"
+    monkeypatch.setattr(settings, "mock_result_url", result_url)
+    session = create_session(test_client)
+    created = test_client.post(
+        "/tryons",
+        json={
+            "session_id": session["session_id"],
+            "garment_id": "shirt-blue",
+            "garment_title": "Blue shirt",
+            "consent": True,
+            "idempotency_key": "mock-result-url-test-01",
+        },
+    ).json()
+    job_id = __import__("uuid").UUID(created["tryon_id"])
+    connection.jobs[job_id]["created_at"] = datetime.now(UTC) - timedelta(seconds=10)
+    result = test_client.get(f"/tryons/{job_id}")
+    assert result.status_code == 200
+    assert result.json()["status"] == "completed"
+    assert result.json()["result_url"] == result_url
+
+
+def test_legacy_completion_uses_configured_result_url(client, monkeypatch):
+    test_client, connection = client
+    result_url = "https://assets.example/mock.webp"
+    monkeypatch.setattr(settings, "mock_result_url", result_url)
+    session = create_session(test_client)
+    test_client.post(
+        "/tryon",
+        json={"session_id": session["session_id"], "garment_id": "shirt-blue"},
+    )
+    job = next(iter(connection.jobs.values()))
+    job["created_at"] = datetime.now(UTC) - timedelta(seconds=10)
+    result = test_client.get(f"/tryon/{session['session_id']}/status")
+    assert result.status_code == 200
+    assert result.json()["status"] == "done"
+    assert result.json()["result_url"] == result_url

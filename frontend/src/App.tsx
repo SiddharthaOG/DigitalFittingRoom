@@ -23,9 +23,13 @@ export default function App() {
   const [photo, setPhoto] = useState<File | null>(null);
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
   const reducedMotion = useReducedMotion();
-  const { startTryon, ...tryon } = useTryon("garment-001");
+  const { startTryon, startDemoTryon, retry, newAttempt, resetTryon, garments, garmentsLoading, garmentsError, ...tryon } = useTryon();
 
   useEditorialMotion({ root: rootRef, heroViewport: heroViewportRef, bodyViewport: bodyViewportRef }, loaderVisible, reducedMotion);
+
+  useEffect(() => {
+    if (!loaderVisible) rootRef.current?.focus({ preventScroll: true });
+  }, [loaderVisible]);
 
   useEffect(() => {
     if (!photo) {
@@ -37,14 +41,19 @@ export default function App() {
     return () => URL.revokeObjectURL(url);
   }, [photo]);
 
-  const selectPhoto = (file: File) => {
-    setPhoto(file);
-    void startTryon(file);
-  };
+  const selectPhoto = (file: File) => setPhoto(file);
 
   return (
-    <main className="site-shell" ref={rootRef} id="top">
+    <>
       {loaderVisible ? <Loader onComplete={() => setLoaderVisible(false)} /> : null}
+      <main
+        className="site-shell"
+        ref={rootRef}
+        id="top"
+        tabIndex={-1}
+        aria-hidden={loaderVisible}
+        inert={loaderVisible}
+      >
       <CustomCursor />
       <GarmentView
         heroViewportRef={heroViewportRef}
@@ -57,8 +66,21 @@ export default function App() {
       <MarqueeStrip />
       <Act2DigitalHuman viewportRef={bodyViewportRef} />
       <ProcessCards />
-      <Act3FittingSpace tryon={tryon} previewUrl={previewUrl} onPhotoSelect={selectPhoto} />
+      <Act3FittingSpace
+        tryon={tryon}
+        previewUrl={previewUrl}
+        onPhotoSelect={selectPhoto}
+        garments={garments}
+        garmentsLoading={garmentsLoading}
+        garmentsError={garmentsError}
+        onStartTryon={startTryon}
+        onStartDemoTryon={startDemoTryon}
+        onRetry={retry}
+        onNewAttempt={newAttempt}
+        onResetTryon={resetTryon}
+      />
       <ClosingFooter />
-    </main>
+      </main>
+    </>
   );
 }

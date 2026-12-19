@@ -239,7 +239,7 @@ class ClothsyClient:
             status_code=response.status_code,
         )
 
-    async def upload_image(self, image_base64: str, kind: str) -> str:
+    async def upload_image(self, image_base64: str, kind: str) -> tuple[str, datetime]:
         if not image_base64:
             raise ValueError("Image payload must not be empty")
         if kind not in {"person", "garment"}:
@@ -280,10 +280,25 @@ class ClothsyClient:
             ) from exc
         self._raise_status(response)
         data = self._payload(response)
-        image_id = data.get("image_id") or data.get("id")
+        image_id = data.get("id") or data.get("image_id")
         if not isinstance(image_id, str) or not image_id.strip():
-            raise ProviderMalformedResponse("Clothsy image response did not contain image_id")
-        return image_id
+            raise ProviderMalformedResponse("Clothsy image response did not contain id")
+
+        expires_at_raw = data.get("expiresAt")
+        if not isinstance(expires_at_raw, str) or not expires_at_raw.strip():
+            raise ProviderMalformedResponse("Clothsy image response did not contain expiresAt")
+        try:
+            expires_at = datetime.fromisoformat(expires_at_raw.replace("Z", "+00:00"))
+        except ValueError as exc:
+            raise ProviderMalformedResponse(
+                "Clothsy image response contained an invalid expiresAt"
+            ) from exc
+        if expires_at.tzinfo is None or expires_at.utcoffset() is None:
+            raise ProviderMalformedResponse("Clothsy expiresAt must include a timezone")
+        expires_at = expires_at.astimezone(timezone.utc)
+        if expires_at <= datetime.now(timezone.utc):
+            raise ProviderMalformedResponse("Clothsy returned an already-expired image reference")
+        return image_id, expires_at
 
     async def create_tryon(
         self,

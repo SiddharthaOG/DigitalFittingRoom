@@ -1,7 +1,6 @@
 import { useEffect, useMemo, useRef, type RefObject } from "react";
 import { useFrame, useThree } from "@react-three/fiber";
 import { ContactShadows, useGLTF } from "@react-three/drei";
-import gsap from "gsap";
 import * as THREE from "three";
 import { SolidGarment } from "../scene/objects/SolidGarment";
 import { getCachedSurfaceSamples, normalizeModel } from "../scene/utils/morphGeometry";
@@ -13,19 +12,19 @@ const GARMENT_URL = "/models/garment.glb";
 const BODY_URL = "/models/body.glb";
 
 type MorphSystemProps = {
-  color: string;
+  color: THREE.Color;
+  rimColor: THREE.Color;
   viewportRef: RefObject<HTMLDivElement | null>;
   variant: "garment" | "human";
   reducedMotion: boolean;
 };
 
-export function MorphSystem({ color, viewportRef, variant, reducedMotion }: MorphSystemProps) {
+export function MorphSystem({ color, rimColor, viewportRef, variant, reducedMotion }: MorphSystemProps) {
   const { scene: garmentScene } = useGLTF(GARMENT_URL);
   const { scene: bodyScene } = useGLTF(BODY_URL);
   const { gl } = useThree();
   const shadows = useRef<THREE.Group>(null);
   const pointsGroup = useRef<THREE.Group>(null);
-  const initialColor = useRef(color);
 
   const garmentModel = useMemo(() => {
     if (variant !== "garment") return null;
@@ -40,10 +39,10 @@ export function MorphSystem({ color, viewportRef, variant, reducedMotion }: Morp
     uProgress: { value: 0 },
     uTime: { value: 0 },
     uPixelRatio: { value: 1 },
-    uColor: { value: new THREE.Color(initialColor.current) },
-    uRimColor: { value: new THREE.Color(initialColor.current).lerp(new THREE.Color("#F4C9A8"), 0.65) },
+    uColor: { value: color },
+    uRimColor: { value: rimColor },
     uMouse: { value: new THREE.Vector2() },
-  }), []);
+  }), [color, rimColor]);
 
   const points = useMemo(() => {
     const geometry = new THREE.BufferGeometry();
@@ -71,16 +70,6 @@ export function MorphSystem({ color, viewportRef, variant, reducedMotion }: Morp
     particleMesh.userData.pointCount = POINT_COUNT;
     return particleMesh;
   }, [bodySamples, garmentSamples, uniforms, variant]);
-
-  useEffect(() => {
-    const target = new THREE.Color(color);
-    const rim = target.clone().lerp(new THREE.Color("#F4C9A8"), 0.65);
-    const tweens = [
-      gsap.to(uniforms.uColor.value, { r: target.r, g: target.g, b: target.b, duration: 0.75, ease: "power2.out", overwrite: true }),
-      gsap.to(uniforms.uRimColor.value, { r: rim.r, g: rim.g, b: rim.b, duration: 0.75, ease: "power2.out", overwrite: true }),
-    ];
-    return () => tweens.forEach((tween) => tween.kill());
-  }, [color, uniforms]);
 
   useEffect(() => {
     const viewport = viewportRef.current;

@@ -16,6 +16,9 @@ class Settings(BaseSettings):
     # Confirm the exact origin and API contract against the Clothsy sandbox before use.
     clothsy_base_url: str = ""
     use_mock_clothsy: bool = True
+    mock_result_url: str = (
+        "https://digital-fitting-room.vercel.app/editorial/mock-tryon-result.webp"
+    )
     cors_origins: list[str] = [
         "https://digital-fitting-room.vercel.app",
         "https://digital-fitting-room-siddharthaog.vercel.app",
@@ -23,6 +26,7 @@ class Settings(BaseSettings):
         "http://localhost:5173",
         "http://127.0.0.1:5173",
     ]
+    cors_origin_regex: str = r"^https://digital-fitting-room-(?:[a-z0-9]+|git-[a-z0-9-]+-[a-z0-9]+)-siddharthaog\.vercel\.app$"
     db_pool_min_size: int = 1
     db_pool_max_size: int = 10
     # Clothsy API upload limit is 4 MB per JPEG/PNG.

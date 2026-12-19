@@ -1,6 +1,7 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import gsap from "gsap";
 import { SplitText } from "gsap/SplitText";
+import { IndexMenuOverlay } from "./IndexMenuOverlay";
 
 gsap.registerPlugin(SplitText);
 
@@ -21,6 +22,7 @@ export function Brand({ footer = false }: { footer?: boolean }) {
 
 export function Navbar() {
   const navRef = useRef<HTMLElement>(null);
+  const [menuOpen, setMenuOpen] = useState(false);
 
   useEffect(() => {
     const nav = navRef.current;
@@ -70,19 +72,29 @@ export function Navbar() {
   }, []);
 
   return (
-    <header className="site-nav" ref={navRef}>
-      <Brand />
-      <nav className="nav-links" aria-label="Main navigation">
-        {NAV_ITEMS.map((item) => (
-          <a href={item.href} key={item.href}>
-            <span className="nav-link__row">{item.label}</span>
-            <span className="nav-link__row nav-link__row--clone" aria-hidden="true">{item.label}</span>
-          </a>
-        ))}
-      </nav>
-      <a className="nav-cta" href="#studio" data-magnetic>
-        ENTER THE STUDIO <span aria-hidden="true">↗</span>
-      </a>
-    </header>
+    <>
+      <header className="site-nav" ref={navRef}>
+        <Brand />
+        <nav className="nav-links" aria-label="Main navigation">
+          {NAV_ITEMS.map((item) => (
+            <a href={item.href} key={item.href}>
+              <span className="nav-link__row">{item.label}</span>
+              <span className="nav-link__row nav-link__row--clone" aria-hidden="true">{item.label}</span>
+            </a>
+          ))}
+        </nav>
+        <button
+          className="nav-cta"
+          type="button"
+          data-magnetic
+          aria-haspopup="dialog"
+          aria-expanded={menuOpen}
+          onClick={() => setMenuOpen(true)}
+        >
+          ENTER THE STUDIO <span aria-hidden="true">↗</span>
+        </button>
+      </header>
+      {menuOpen ? <IndexMenuOverlay onClose={() => setMenuOpen(false)} /> : null}
+    </>
   );
 }

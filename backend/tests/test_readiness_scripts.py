@@ -1,12 +1,14 @@
 from __future__ import annotations
 
 import base64
+import io
 import json
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 import httpx
 import pytest
+from PIL import Image
 
 from app.clothsy import ClothsyClient
 from scripts.provision_garment_images import provision_garment
@@ -14,6 +16,10 @@ from scripts.verify_clothsy_sandbox import TimingTransport, run_sandbox_flow
 
 IMAGE_BYTES = (Path(__file__).parent / "fixtures" / "person-test.png").read_bytes()
 IMAGE_BASE64 = base64.b64encode(IMAGE_BYTES).decode("ascii")
+_FUTURE_EXPIRY = "2099-12-20T00:00:00.000Z"
+_webp_buffer = io.BytesIO()
+Image.new("RGB", (4, 4), color=(120, 80, 40)).save(_webp_buffer, format="WEBP")
+WEBP_BYTES = _webp_buffer.getvalue()
 
 
 class FakeAcquire:
@@ -60,7 +66,7 @@ class FakePool:
 
 @pytest.mark.asyncio
 async def test_garment_provisioning_uploads_once_and_persists_metadata():
-    image = IMAGE_BYTES
+    image = WEBP_BYTES
     calls = []
 
     def asset_handler(request):
@@ -73,9 +79,12 @@ async def test_garment_provisioning_uploads_once_and_persists_metadata():
         assert request.headers["content-type"].startswith("multipart/form-data;")
         body = request.read()
         assert b'name="file"' in body
+        assert b'filename="clothsy-garment.png"' in body
+        assert b"image/png" in body
+        assert b"\x89PNG\r\n\x1a\n" in body
         return httpx.Response(
             201,
-            json={"id": "provider-garment-1", "expiresAt": "2026-12-20T00:00:00.000Z"},
+            json={"id": "provider-garment-1", "expiresAt": _FUTURE_EXPIRY},
         )
 
     pool = FakePool()
@@ -98,12 +107,13 @@ async def test_garment_provisioning_uploads_once_and_persists_metadata():
     assert len(calls) == 1
     assert len(pool.connection.writes) == 2
     assert pool.connection.writes[0][1][1] == "provider-garment-1"
+    assert pool.connection.writes[0][1][3].isoformat() == "2099-12-20T00:00:00+00:00"
     assert len(pool.connection.writes[1][1]) == 5
 
 
 @pytest.mark.asyncio
 async def test_garment_provisioning_dry_run_never_calls_provider_or_writes():
-    image = IMAGE_BYTES
+    image = WEBP_BYTES
 
     def asset_handler(_request):
         return httpx.Response(200, content=image)
@@ -136,7 +146,7 @@ async def test_sandbox_verification_uses_one_upload_one_tryon_and_polls_to_compl
             assert b'name="file"' in request.read()
             return httpx.Response(
                 201,
-                json={"id": "person-image-1", "expiresAt": "2026-12-20T00:00:00.000Z"},
+                json={"id": "person-image-1", "expiresAt": _FUTURE_EXPIRY},
             )
         if request.method == "POST" and request.url.path == "/api/v1/tryons":
             body = json.loads(request.read())

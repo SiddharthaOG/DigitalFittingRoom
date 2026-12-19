@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import base64
+from datetime import datetime, timezone
 from pathlib import Path
 
 import httpx
@@ -341,12 +342,14 @@ async def test_image_upload_parses_provider_image_id():
         assert b"image/png" in body
         return httpx.Response(
             201,
-            json={"id": "provider-image-1", "expiresAt": "2026-12-20T00:00:00.000Z"},
+            json={"id": "provider-image-1", "expiresAt": "2099-12-20T00:00:00.000Z"},
         )
 
     client = make_client(handler)
     try:
-        image_id = await client.upload_image(FIXTURE_BASE64, "person")
+        image_id, expires_at = await client.upload_image(FIXTURE_BASE64, "person")
     finally:
         await client.aclose()
     assert image_id == "provider-image-1"
+    assert expires_at.tzinfo is not None
+    assert expires_at > datetime.now(timezone.utc)

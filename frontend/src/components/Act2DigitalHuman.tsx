@@ -1,4 +1,5 @@
 import type { RefObject } from "react";
+import { ScrambleText } from "./ScrambleText";
 
 export function Act2DigitalHuman({ viewportRef }: {
   viewportRef: RefObject<HTMLDivElement | null>;
@@ -28,7 +29,7 @@ export function Act2DigitalHuman({ viewportRef }: {
         aria-label="Interactive particle human surface study"
       >
         <div className="image-stamp"><span>ACT II / SURFACE STUDY</span><strong>02</strong><span>50,000 POINTS</span></div>
-        <div className="twin-label"><span>YOUR DIGITAL TWIN</span><small>02 / SURFACE STUDY</small></div>
+        <div className="twin-label" data-scramble-trigger><span>YOUR DIGITAL TWIN</span><small><ScrambleText text="02 / SURFACE STUDY" /></small></div>
         <div className="morph-caption"><span>GARMENT — HUMAN</span><strong>One surface. A new form.</strong><span>SCROLL TO REASSEMBLE</span></div>
       </div>
     </section>

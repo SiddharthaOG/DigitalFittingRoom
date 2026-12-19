@@ -61,7 +61,9 @@ async def run_sandbox_flow(
 
     started = time.perf_counter()
     upload_started = time.perf_counter()
-    person_image_id = await client.upload_image(person_image_base64, "person")
+    person_image_id, _person_image_expires_at = await client.upload_image(
+        person_image_base64, "person"
+    )
     upload_ms = round((time.perf_counter() - upload_started) * 1000)
 
     idempotency_key = str(uuid4())

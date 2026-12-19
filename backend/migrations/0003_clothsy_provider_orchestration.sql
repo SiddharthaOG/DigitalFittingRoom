@@ -11,10 +11,15 @@ ALTER TABLE garments
     ADD COLUMN IF NOT EXISTS provider_image_uploaded_at TIMESTAMPTZ,
     ADD COLUMN IF NOT EXISTS provider_image_expires_at TIMESTAMPTZ;
 
+-- Clothsy image IDs may be up to 600 characters; keep opaque provider IDs intact.
+ALTER TABLE sessions ALTER COLUMN person_image_id TYPE TEXT;
+ALTER TABLE garments ALTER COLUMN provider_image_id TYPE TEXT;
+ALTER TABLE tryon_results ALTER COLUMN provider_tryon_id TYPE TEXT;
+
 CREATE TABLE IF NOT EXISTS provider_image_cache (
     image_kind VARCHAR(16) NOT NULL CHECK (image_kind IN ('person', 'garment')),
     image_hash VARCHAR(64) NOT NULL,
-    provider_image_id VARCHAR(255) NOT NULL,
+    provider_image_id TEXT NOT NULL,
     uploaded_at TIMESTAMPTZ NOT NULL,
     expires_at TIMESTAMPTZ NOT NULL,
     PRIMARY KEY (image_kind, image_hash),

@@ -4,6 +4,7 @@ import argparse
 import asyncio
 import base64
 import hashlib
+import io
 import json
 import sys
 from datetime import datetime, timedelta, timezone
@@ -12,6 +13,7 @@ from typing import Any
 
 import asyncpg
 import httpx
+from PIL import Image, UnidentifiedImageError
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
@@ -24,6 +26,31 @@ MAX_IMAGE_BYTES = 4 * 1024 * 1024
 
 def _utcnow() -> datetime:
     return datetime.now(timezone.utc)
+
+
+def _normalize_clothsy_image(image_bytes: bytes) -> bytes:
+    """Keep JPEG/PNG as-is and convert WebP catalogue assets to PNG."""
+    try:
+        with Image.open(io.BytesIO(image_bytes)) as image:
+            image.verify()
+        with Image.open(io.BytesIO(image_bytes)) as image:
+            image_format = image.format
+            if image_format in {"JPEG", "PNG"}:
+                normalized = image_bytes
+            elif image_format == "WEBP":
+                has_alpha = "A" in image.getbands() or "transparency" in image.info
+                converted = image.convert("RGBA" if has_alpha else "RGB")
+                output = io.BytesIO()
+                converted.save(output, format="PNG", optimize=True)
+                normalized = output.getvalue()
+            else:
+                raise ValueError("Clothsy accepts JPEG or PNG; source must be JPEG, PNG, or WebP")
+    except (UnidentifiedImageError, OSError, Image.DecompressionBombError) as exc:
+        raise ValueError("Catalogue image is not a valid supported image") from exc
+
+    if not normalized or len(normalized) > MAX_IMAGE_BYTES:
+        raise ValueError("Normalized catalogue image is empty or exceeds 4 MiB")
+    return normalized
 
 
 async def provision_garment(
@@ -49,9 +76,10 @@ async def provision_garment(
         raise ValueError(f"{garment['garment_id']} has no approved HTTPS image_url")
     response = await assets.get(image_url)
     response.raise_for_status()
-    image_bytes = response.content
-    if not image_bytes or len(image_bytes) > MAX_IMAGE_BYTES:
-        raise ValueError(f"{garment['garment_id']} image is empty or exceeds 10 MiB")
+    source_bytes = response.content
+    if not source_bytes or len(source_bytes) > MAX_IMAGE_BYTES:
+        raise ValueError(f"{garment['garment_id']} source image is empty or exceeds 4 MiB")
+    image_bytes = _normalize_clothsy_image(source_bytes)
     image_hash = hashlib.sha256(image_bytes).hexdigest()
 
     async with pool.acquire() as connection:
@@ -79,9 +107,8 @@ async def provision_garment(
         if provider is None:
             raise RuntimeError("Clothsy client is required unless --dry-run is used")
         encoded = base64.b64encode(image_bytes).decode("ascii")
-        provider_image_id = await provider.upload_image(encoded, "garment")
+        provider_image_id, expires_at = await provider.upload_image(encoded, "garment")
         uploaded_at = _utcnow()
-        expires_at = uploaded_at + timedelta(hours=settings.provider_image_ttl_hours)
         action = "uploaded"
 
     if dry_run:
