@@ -23,13 +23,13 @@ const ERROR_COPY: Record<NonNullable<TryonFlowState["errorCode"]>, string> = {
 const pillStyle = (active: boolean): CSSProperties => ({
   border: "1px solid currentColor",
   background: "transparent",
-  color: "inherit",
+  color: active ? "var(--ink)" : "var(--ink-soft)",
   padding: "0.65rem 0.85rem",
   font: "inherit",
   fontSize: "0.72rem",
   letterSpacing: "0.08em",
   textAlign: "left",
-  opacity: active ? 1 : 0.58,
+  opacity: 1,
   boxShadow: active ? "inset 0 0 0 1px currentColor" : "none",
 });
 
@@ -46,6 +46,7 @@ type Act3FittingSpaceProps = {
   onStartDemoTryon?: () => void | Promise<void>;
   onRetry?: () => void | Promise<void>;
   onNewAttempt?: () => void | Promise<void>;
+  onResetTryon?: () => void;
 };
 
 function fileToBase64(file: File): Promise<string> {
@@ -97,7 +98,9 @@ export function Act3FittingSpace({
   garmentsError,
   onStartTryon,
   onStartDemoTryon,
+  onRetry,
   onNewAttempt,
+  onResetTryon,
 }: Act3FittingSpaceProps) {
   const [conciergeOpen, setConciergeOpen] = useState(false);
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
@@ -106,6 +109,7 @@ export function Act3FittingSpace({
   const [consent, setConsent] = useState(false);
   const [localError, setLocalError] = useState<string | null>(null);
   const [readingPhoto, setReadingPhoto] = useState(false);
+  const [previousResultCleared, setPreviousResultCleared] = useState(false);
   const closeConcierge = useCallback(() => setConciergeOpen(false), []);
 
   const selectedGarment = garments.find((garment) => garment.garment_id === selectedGarmentId) ?? garments[0] ?? null;
@@ -115,7 +119,9 @@ export function Act3FittingSpace({
   const busy = readingPhoto || tryon.status === "uploading" || tryon.status === "processing";
   const hasPhoto = Boolean(selectedFile || previewUrl);
   const canSubmit = Boolean(selectedFile && selectedGarment && selectedSize && consent && onStartTryon && !busy);
-  const insufficientData = tryon.status === "done" && (!tryon.fit || tryon.fit.confidence === "insufficient_data");
+  const resultVisible = tryon.status === "done" && Boolean(tryon.resultUrl) && !previousResultCleared;
+  const isDemoResult = resultVisible && tryon.fileName === "Bundled demo person";
+  const insufficientData = resultVisible && (!tryon.fit || tryon.fit.confidence === "insufficient_data");
   const referenceMeasurements = selectedGarment?.size_chart?.sizes?.[selectedSize];
   const conciergeProps = {
     garmentId: selectedGarment?.garment_id ?? garmentId ?? "",
@@ -125,9 +131,16 @@ export function Act3FittingSpace({
     sessionId: tryon.sessionId,
   };
 
+  const clearPreviousFlow = () => {
+    if (tryon.status === "done" && tryon.resultUrl) setPreviousResultCleared(true);
+    if (tryon.status !== "idle") onResetTryon?.();
+    setLocalError(null);
+  };
+
   const submit = async () => {
     if (!selectedFile || !selectedGarment || !selectedSize || !consent || !onStartTryon) return;
     setReadingPhoto(true);
+    setPreviousResultCleared(false);
     setLocalError(null);
     try {
       const imageBase64 = await fileToBase64(selectedFile);
@@ -162,7 +175,13 @@ export function Act3FittingSpace({
             className="concierge-trigger demo-tryon-trigger"
             disabled={busy || !onStartDemoTryon}
             onClick={() => {
-              setLocalError(null);
+              clearPreviousFlow();
+              setPreviousResultCleared(false);
+              const demoGarment = garments[0];
+              if (demoGarment) {
+                setSelectedGarmentId(demoGarment.garment_id);
+                setSelectedSizeState(demoGarment.sizes.includes("S") ? "S" : (demoGarment.sizes[0] ?? ""));
+              }
               void onStartDemoTryon?.();
             }}
           >
@@ -182,6 +201,7 @@ export function Act3FittingSpace({
                   aria-pressed={selectedGarment?.garment_id === garment.garment_id}
                   style={pillStyle(selectedGarment?.garment_id === garment.garment_id)}
                   onClick={() => {
+                    clearPreviousFlow();
                     setSelectedGarmentId(garment.garment_id);
                     setSelectedSizeState(garment.sizes[0] ?? "");
                   }}
@@ -207,7 +227,7 @@ export function Act3FittingSpace({
                     type="button"
                     aria-pressed={selectedSize === size}
                     style={pillStyle(selectedSize === size)}
-                    onClick={() => setSelectedSizeState(size)}
+                    onClick={() => { clearPreviousFlow(); setSelectedSizeState(size); }}
                   >{size}</button>
                 ))}
               </div>
@@ -232,6 +252,8 @@ export function Act3FittingSpace({
               onChange={(event) => {
                 const file = event.currentTarget.files?.[0];
                 if (file) {
+                  clearPreviousFlow();
+                  setConsent(false);
                   if (!file.type.startsWith("image/") || file.size > MAX_IMAGE_BYTES) {
                     setLocalError("Choose a valid image smaller than 10 MB.");
                     setSelectedFile(null);
@@ -253,7 +275,10 @@ export function Act3FittingSpace({
               type="checkbox"
               checked={consent}
               disabled={busy}
-              onChange={(event) => setConsent(event.currentTarget.checked)}
+              onChange={(event) => {
+                clearPreviousFlow();
+                setConsent(event.currentTarget.checked);
+              }}
               style={{ marginTop: "0.2rem" }}
             />
             <span>I consent to AI try-on generation using my photo for this session only.</span>
@@ -262,6 +287,7 @@ export function Act3FittingSpace({
             {readingPhoto ? "PREPARING PHOTO…" : "CREATE MY FITTING"} <span aria-hidden="true">↗</span>
           </button>
           {localError ? <p role="alert">{localError}</p> : null}
+          {previousResultCleared ? <p className="studio-result-cleared" role="status">New session — previous result cleared.</p> : null}
 
           {tryon.status !== "idle" ? (
             <div className={`tryon-status tryon-status--${tryon.status}`} role="status" aria-live="polite" aria-busy={busy}>
@@ -271,7 +297,17 @@ export function Act3FittingSpace({
                 {tryon.status === "done" ? "YOUR FITTING PREVIEW IS READY" : null}
                 {tryon.status === "error" ? ERROR_COPY[tryon.errorCode ?? "general"] : null}
               </span>
-              {tryon.status === "error" && onNewAttempt ? <button type="button" onClick={onNewAttempt}>TRY A NEW FITTING ↻</button> : null}
+              {tryon.status === "error" && (onRetry || onNewAttempt) ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setPreviousResultCleared(false);
+                    void (onRetry ?? onNewAttempt)?.();
+                  }}
+                >
+                  {tryon.errorCode === "demo_unavailable" ? "TRY DEMO AGAIN ↻" : "TRY A NEW FITTING ↻"}
+                </button>
+              ) : null}
               {tryon.fit?.overall_score !== null && tryon.fit?.overall_score !== undefined ? <strong>ESTIMATED FIT SCORE / {tryon.fit.overall_score}%</strong> : null}
               {tryon.fit?.confidence ? <span>CONFIDENCE / {tryon.fit.confidence.replaceAll("_", " ")}</span> : null}
               {insufficientData ? <strong>INSUFFICIENT DATA — A RELIABLE FIT ASSESSMENT IS NOT AVAILABLE.</strong> : null}
@@ -280,7 +316,11 @@ export function Act3FittingSpace({
               {tryon.fit?.recommended_size && tryon.fit.recommended_size === selectedSize ? <small>RECOMMENDED SIZE / {tryon.fit.recommended_size}</small> : null}
               {tryon.fit ? <ZoneDetails zones={tryon.fit.zones} /> : null}
               {typeof tryon.timing?.poll_total_ms === "number" ? <small>Processed in {(tryon.timing.poll_total_ms / 1000).toFixed(1)}s</small> : null}
-              {tryon.status === "done" && tryon.resultUrl ? <a href={tryon.resultUrl} target="_blank" rel="noreferrer">VIEW GENERATED RESULT ↗</a> : null}
+              {resultVisible && tryon.resultUrl ? (
+                <a href={tryon.resultUrl} target="_blank" rel="noreferrer">
+                  {isDemoResult ? "VIEW DEMO PREVIEW — NOT A CLOTHSY RENDER ↗" : "VIEW GENERATED RESULT ↗"}
+                </a>
+              ) : null}
             </div>
           ) : null}
           <button
@@ -297,8 +337,10 @@ export function Act3FittingSpace({
 
         <div className="studio-frame" data-frame-reveal>
           <div className="studio-frame-head"><span>YOUR FITTING SPACE</span><span>PREVIEW / 001</span></div>
-          <div className="studio-preview" data-cursor-label={hasPhoto ? "YOUR FITTING PREVIEW" : "ADD YOUR PHOTO"}>
-            {previewUrl ? (
+          <div className="studio-preview" data-cursor-label={isDemoResult || hasPhoto ? "YOUR FITTING PREVIEW" : "ADD YOUR PHOTO"}>
+            {isDemoResult && tryon.resultUrl ? (
+              <img className="studio-preview__result" src={tryon.resultUrl} alt="Bundled demo fitting preview; mock result, not a Clothsy render" />
+            ) : previewUrl ? (
               <img src={previewUrl} alt="Your selected fitting preview" />
             ) : (
               <div className="studio-placeholder">
@@ -307,9 +349,25 @@ export function Act3FittingSpace({
               </div>
             )}
           </div>
+          {isDemoResult ? (
+            <div className="studio-demo-result-meta">
+              <strong>CONFIDENCE / {tryon.fit?.confidence?.replaceAll("_", " ") ?? "INSUFFICIENT DATA"}</strong>
+              <p>A reliable fit assessment is not available.</p>
+              {referenceMeasurements ? (
+                <>
+                  <strong>REFERENCE MEASUREMENTS{selectedGarment?.size_chart?.unit ? ` / ${selectedGarment.size_chart.unit.toUpperCase()}` : ""} — NOT A FIT SCORE</strong>
+                  <dl>
+                    {Object.entries(referenceMeasurements).map(([label, value]) => (
+                      <div key={label}><dt>{label}</dt><dd>{value ?? "?"}</dd></div>
+                    ))}
+                  </dl>
+                </>
+              ) : null}
+            </div>
+          ) : null}
           <div className="studio-frame-foot">
-            <span>{selectedFile?.name || tryon.fileName || "NO IMAGE SELECTED"}</span>
-            <span>{hasPhoto ? (busy ? "CREATING YOUR FIT" : "PREVIEW READY") : "WAITING FOR YOU"}</span>
+            <span>{isDemoResult ? "BUNDLED DEMO PERSON" : (selectedFile?.name || tryon.fileName || "NO IMAGE SELECTED")}</span>
+            <span>{isDemoResult ? "DEMO PREVIEW READY" : (hasPhoto ? (busy ? "CREATING YOUR FIT" : "PREVIEW READY") : "WAITING FOR YOU")}</span>
           </div>
         </div>
       </div>

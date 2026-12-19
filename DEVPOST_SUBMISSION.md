@@ -36,7 +36,7 @@ The production API's core flow is:
 
 POST /demo/tryon wraps the synthetic mock path and returns a session_id and tryon_id for a one-request demo start.
 
-**Current integration caveat:** The B1 API is deployed, but the current production web UI has not yet completed its Stage 2 migration. The deployed UI still uses deprecated compatibility routes. The catalogue, explicit consent and B1 UI integration are being completed on a separate frontend branch and are not represented here as already merged or production-visible.
+**Current integration status:** The Stage 2 frontend migration is merged and production-visible. The UI includes catalogue and size selection, explicit-consent manual fitting, B1 job polling and the one-tap **RUN DEMO TRY-ON** button. The canvas pointer-interception hotfix (PR #33), Playwright/demo-button release (PR #34), and loader watchdog, inline demo result and retry-wiring release (PR #38) are merged. Production Clothsy rendering remains mocked.
 
 ## How we built it
 
@@ -48,7 +48,7 @@ POST /demo/tryon wraps the synthetic mock path and returns a session_id and tryo
 | Backend | Python, FastAPI, Pydantic | Session, job and status contracts |
 | Persistence | Neon PostgreSQL, asyncpg | Session, catalogue and job records |
 | Deployment | Vercel, Render | Frontend and backend hosting |
-| Quality gates | GitHub Actions, Ruff, pytest, ESLint, TypeScript build | Automated checks |
+| Quality gates | GitHub Actions, Ruff, pytest, ESLint, TypeScript build, Playwright | Automated checks |
 
 The visual experience and API orchestration are separated. The frontend can continue its motion narrative while the backend job progresses. The current deployed path demonstrates this architecture in mock mode; real provider latency has not yet been measured or tuned.
 
@@ -69,11 +69,11 @@ The release runbook documents the required gates: verify provider authentication
 | Consent validation | Real on B1 API | B1 session and job requests require literal true. |
 | Idempotency | Real on B1 API | The same key and request replay the original job; changed payloads conflict. |
 | Neon persistence | Real | Session and job records are persisted. |
-| Garment size chart | Real reference data | Shoulder, waist and hem measurements are catalogue metadata, not a fit score. |
+| Garment size chart | Illustrative reference data | Shoulder, waist and hem measurements are seeded demo metadata, not verified manufacturer specifications or a fit score. |
 | Fit assessment | Honest insufficient_data | overall_score and recommended_size remain null without verified measurement evidence. |
 | Mock result asset | Mock | The returned preview is a labelled demo image, not a generated try-on. |
 | Clothsy processing | Not live in production | Provider credential and sandbox verification are pending. |
-| Stage 2 frontend migration | In progress | The production UI migration has not yet merged to main. |
+| Stage 2 frontend migration | Real and deployed | Catalogue, size selection, explicit consent, B1 manual fitting and the one-tap demo are production-visible. |
 
 ## Challenges and engineering decisions
 
@@ -92,20 +92,22 @@ The release runbook documents the required gates: verify provider authentication
 - Production API health and readiness endpoints return successfully; readiness verifies the Neon connection.
 - The production B1 endpoints and one-tap mock demo endpoint are deployed.
 - The garment catalogue returns two seeded items and reference size charts.
-- The backend test suite contains 19 pytest tests.
+- The backend test suite contains **26 pytest tests**, including API, health and CORS coverage.
 - GitHub Actions runs backend Ruff + pytest and frontend ESLint + TypeScript/Vite build checks.
+- The committed browser suite contains **21 Playwright tests** across desktop and mobile Chromium, including consent/B1 routes, loader lifecycle and stalled-model recovery, menu, reduced motion, mobile layout, demo and manual retry flows, inline demo results and real-mouse pointer-interception regression coverage.
+- The canvas pointer-interception hotfix and the Playwright/demo-button release are merged; the one-tap demo is live on production.
 - The frontend production build was independently verified from the current main source.
 - The production result asset is served from the frontend deployment and is clearly labelled as a demo preview.
 
-There is not yet a committed Playwright end-to-end suite, real Clothsy sandbox evidence or a two-person field-test report. Those are not claimed as completed.
+Real Clothsy sandbox evidence and a two-person field-test report are still pending and are not claimed as completed.
 
 ## What's next
 
-1. Complete and review the Stage 2 frontend integration: catalogue selection, explicit consent, stable retry handling, B1 job polling and honest fit/size display.
+1. Complete the remaining accessibility review and keep the production CI story green.
 2. Complete the real Clothsy sandbox contract verification and review PR #23 before any production provider flip.
-3. Add browser-level tests for consent gating, API route selection, retry/idempotency, reduced motion and mobile layouts.
+3. Expand browser coverage for idempotency conflicts, concierge, keyboard-only completion and additional network failure paths.
 4. Conduct and document the two-person usability test.
-5. Record the final three-minute demo video after the frontend integration is merged.
+5. Record the final three-minute demo video against the hardened production build.
 6. Explore validated fit intelligence, persistent wardrobes and richer fit visualizations only when the necessary measurements and evidence exist.
 
 DigitalFittingRoom is a visualization-first fitting-room experience with an honest backend foundation. The current release proves the 3D narrative and mock orchestration; it does not claim production-validated virtual fit prediction or live Clothsy rendering.

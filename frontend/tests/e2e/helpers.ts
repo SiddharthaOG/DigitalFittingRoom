@@ -74,16 +74,24 @@ export async function mockGarments(page: Page) {
   await page.route("**/garments", (route) => fulfillApi(route, 200, garments));
 }
 
-export async function mockManualTryonApi(page: Page) {
+export async function mockManualTryonApi(page: Page, failFirst = false) {
+  let submissions = 0;
   await page.route("**/sessions", (route) => fulfillApi(route, 201, {
     session_id: MOCK_SESSION_ID,
     expires_at: "2026-12-19T00:00:00Z",
   }));
-  await page.route("**/tryons", (route) => fulfillApi(route, 202, {
-    tryon_id: MOCK_MANUAL_TRYON_ID,
-    provider_status: "processing",
-    status_url: `/tryons/${MOCK_MANUAL_TRYON_ID}`,
-  }));
+  await page.route("**/tryons", async (route) => {
+    if (route.request().method() === "OPTIONS") return fulfillApi(route, 200, {});
+    submissions += 1;
+    if (failFirst && submissions === 1) {
+      return fulfillApi(route, 400, { detail: "Try-on request needs a new fitting attempt." });
+    }
+    return fulfillApi(route, 202, {
+      tryon_id: MOCK_MANUAL_TRYON_ID,
+      provider_status: "processing",
+      status_url: `/tryons/${MOCK_MANUAL_TRYON_ID}`,
+    });
+  });
   await page.route(`**/tryons/${MOCK_MANUAL_TRYON_ID}`, (route) => fulfillApi(
     route,
     200,
@@ -91,11 +99,19 @@ export async function mockManualTryonApi(page: Page) {
   ));
 }
 
-export async function mockDemoTryonApi(page: Page) {
-  await page.route("**/demo/tryon", (route) => fulfillApi(route, 202, {
-    session_id: MOCK_SESSION_ID,
-    tryon_id: MOCK_DEMO_TRYON_ID,
-  }));
+export async function mockDemoTryonApi(page: Page, failFirst = false) {
+  let attempts = 0;
+  await page.route("**/demo/tryon", async (route) => {
+    if (route.request().method() === "OPTIONS") return fulfillApi(route, 200, {});
+    attempts += 1;
+    if (failFirst && attempts === 1) {
+      return fulfillApi(route, 404, { detail: "Demo unavailable" });
+    }
+    return fulfillApi(route, 202, {
+      session_id: MOCK_SESSION_ID,
+      tryon_id: MOCK_DEMO_TRYON_ID,
+    });
+  });
   await page.route(`**/tryons/${MOCK_DEMO_TRYON_ID}`, (route) => fulfillApi(
     route,
     200,
@@ -105,7 +121,8 @@ export async function mockDemoTryonApi(page: Page) {
 
 export async function openExperience(page: Page) {
   await page.goto("/", { waitUntil: "domcontentloaded" });
-  await expect(page.locator(".monument-loader")).toHaveCount(0, { timeout: 45000 });
+  await expect(page.locator("main.site-shell")).toHaveJSProperty("inert", false, { timeout: 15000 });
+  await expect(page.locator(".monument-loader")).toHaveCount(0, { timeout: 2000 });
 }
 
 export async function openStudio(page: Page) {

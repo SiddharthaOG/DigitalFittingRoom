@@ -22,9 +22,9 @@ class TryOnCreateRequest(BaseModel):
 
     session_id: UUID
     garment_id: str = Field(min_length=1, max_length=255)
-    garment_title: str = Field(min_length=1, max_length=255)
+    garment_title: str = Field(min_length=1, max_length=120)
     consent: Literal[True]
-    idempotency_key: str = Field(min_length=8, max_length=255)
+    idempotency_key: str = Field(min_length=8, max_length=128, pattern=r"^[A-Za-z0-9_-]{8,128}$")
 
 
 class FitAssessment(BaseModel):
@@ -36,6 +36,9 @@ class FitAssessment(BaseModel):
     zones: list[dict[str, object]] = Field(default_factory=list)
 
 
+ProviderStatus = Literal["queued", "processing", "completed", "failed", "timed_out"]
+
+
 class DemoTryOnResponse(BaseModel):
     session_id: UUID
     tryon_id: UUID
@@ -43,13 +46,13 @@ class DemoTryOnResponse(BaseModel):
 
 class TryOnCreateResponse(BaseModel):
     tryon_id: UUID
-    provider_status: Literal["processing"]
+    provider_status: ProviderStatus
     status_url: str
 
 
 class TryOnStatusResponse(BaseModel):
     tryon_id: UUID
-    status: Literal["queued", "processing", "done", "failed", "expired"]
+    status: ProviderStatus
     result_url: str | None = None
     fit: FitAssessment
     created_at: datetime
@@ -75,6 +78,7 @@ class HealthResponse(BaseModel):
 
 class LegacySessionCreateRequest(BaseModel):
     """Compatibility request for the frontend deployed before B1."""
+
     model_config = ConfigDict(str_strip_whitespace=True)
 
     person_image_base64: str = Field(min_length=1, max_length=20_000_000)
@@ -83,6 +87,7 @@ class LegacySessionCreateRequest(BaseModel):
 
 class LegacyTryOnCreateRequest(BaseModel):
     """Compatibility request for the frontend deployed before B1."""
+
     model_config = ConfigDict(str_strip_whitespace=True)
 
     session_id: UUID

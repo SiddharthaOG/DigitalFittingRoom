@@ -92,6 +92,7 @@ function useTryonImplementation(onReveal?: () => void) {
   const pollTimeoutRef = useRef<number | null>(null);
   const abortRef = useRef<AbortController | null>(null);
   const lastAttemptRef = useRef<TryonAttempt | null>(null);
+  const lastModeRef = useRef<"manual" | "demo" | null>(null);
   const onRevealRef = useRef(onReveal);
   onRevealRef.current = onReveal;
 
@@ -253,6 +254,7 @@ function useTryonImplementation(onReveal?: () => void) {
 
   const startTryon = async (input: StartTryonInput | File) => {
     if (!(input instanceof File) && input.consent === true && input.garment?.garment_id) {
+      lastModeRef.current = "manual";
       lastAttemptRef.current = null;
       const attempt = { ...input, idempotencyKey: crypto.randomUUID(), sessionId: null, autoRetried: false };
       lastAttemptRef.current = attempt;
@@ -260,6 +262,8 @@ function useTryonImplementation(onReveal?: () => void) {
       return;
     }
 
+    lastModeRef.current = null;
+    lastAttemptRef.current = null;
     setState({
       ...INITIAL_STATE,
       status: "error",
@@ -269,6 +273,7 @@ function useTryonImplementation(onReveal?: () => void) {
   };
 
   const startDemoTryon = async () => {
+    lastModeRef.current = "demo";
     lastAttemptRef.current = null;
     const operation = operationRef.current + 1;
     operationRef.current = operation;
@@ -380,14 +385,12 @@ function useTryonImplementation(onReveal?: () => void) {
     }
   };
 
-  const retry = async () => {
-    const attempt = lastAttemptRef.current;
-    if (!attempt?.sessionId) return;
-    attempt.autoRetried = true;
-    await executeAttempt(attempt, true);
-  };
-
   const newAttempt = async () => {
+    if (lastModeRef.current === "demo") {
+      await startDemoTryon();
+      return;
+    }
+
     const previous = lastAttemptRef.current;
     if (!previous) return;
     await startTryon({
@@ -399,5 +402,21 @@ function useTryonImplementation(onReveal?: () => void) {
     });
   };
 
-  return { ...state, garments, garmentsLoading, garmentsError, startTryon, startDemoTryon, retry, newAttempt };
+  // A user retry is a fresh attempt with a new idempotency key/session; demo retries
+  // re-enter the server-owned, pre-consented demo route instead of silently no-oping.
+  const retry = async () => {
+    await newAttempt();
+  };
+
+  const resetTryon = () => {
+    operationRef.current += 1;
+    abortRef.current?.abort();
+    abortRef.current = null;
+    clearPollTimers();
+    lastAttemptRef.current = null;
+    lastModeRef.current = null;
+    setState(INITIAL_STATE);
+  };
+
+  return { ...state, garments, garmentsLoading, garmentsError, startTryon, startDemoTryon, retry, newAttempt, resetTryon };
 }
