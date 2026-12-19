@@ -1,3 +1,5 @@
+**Status: completed 2026-12-15. Historical record only ? do not re-execute.**
+
 # B1 production release runbook
 
 **Release status: COMPLETED — 2026-12-15 (UTC).** Production migration and catalogue seed were applied after an explicit user authorization. This document records the actual release; the commands below are retained for audit/reference and must not be blindly rerun.
