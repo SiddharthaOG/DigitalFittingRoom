@@ -34,8 +34,8 @@ def test_ready_returns_service_unavailable_without_database(monkeypatch) -> None
 
     assert response.status_code == 503
     assert response.json() == {
-        "error": "Request failed",
-        "code": "service_unavailable",
+        "error": "DATABASE_URL is not configured",
+        "code": "DATABASE_NOT_CONFIGURED",
     }
 
 
