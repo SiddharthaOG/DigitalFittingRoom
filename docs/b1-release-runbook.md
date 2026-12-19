@@ -1,6 +1,8 @@
 # B1 production release runbook
 
-**Authorization: NOT AUTHORIZED — DO NOT APPLY.** This is a prepared procedure only. No production Neon migration or seed has been executed.
+**Status: completed 2026-12-15. Historical record only - do not re-execute.**
+
+**Release status: COMPLETED — 2026-12-15 (UTC).** Production migration and catalogue seed were applied after an explicit user authorization. This document records the actual release; the commands below are retained for audit/reference and must not be blindly rerun.
 
 ## Pre-flight schema inspection
 
@@ -12,9 +14,9 @@ psql $env:DATABASE_URL -v ON_ERROR_STOP=1 -c "SELECT table_name FROM information
 psql $env:DATABASE_URL -v ON_ERROR_STOP=1 -c "SELECT table_name,column_name FROM information_schema.columns WHERE table_schema='public' AND table_name IN ('sessions','tryon_results') ORDER BY table_name,ordinal_position;"
 ```
 
-Previously inspected baseline: `sessions` and `tryon_results` exist; `garments` and `fit_profiles` do not. Confirm live state. Stop if it differs.
+Pre-flight on 2026-12-15 confirmed exactly two public tables: `sessions` and `tryon_results`. Existing row counts were 1 session and 1 try-on; both were preserved.
 
-## Apply (only after explicit authorization)
+## Apply record and procedure
 
 ```powershell
 psql $env:DATABASE_URL -v ON_ERROR_STOP=1 -f backend/migrations/0002_job_oriented_contract.sql
@@ -22,7 +24,7 @@ psql $env:DATABASE_URL -v ON_ERROR_STOP=1 -f backend/migrations/0002_job_oriente
 
 Migration is transactional. If it fails before COMMIT, PostgreSQL rolls back the transaction. Inspect before retrying; do not blindly rerun.
 
-## Seed (only after migration succeeds)
+## Seed record and procedure
 
 ```powershell
 psql $env:DATABASE_URL -v ON_ERROR_STOP=1 -f backend/seed/garments.sql
@@ -79,4 +81,21 @@ COMMIT;
 7. Coordinate frontend migration after Kimi's branch merges.
 8. Remove aliases only in a later reviewed PR after end-to-end verification.
 
-Do not apply migration, seed, or merge before explicit authorization.
+## Completed production release record (2026-12-15 UTC)
+
+- Neon project: `wild-shadow-51757092`; production branch: `br-bold-math-bi9o7p9m` (`production`).
+- Production PostgreSQL host: `ep-empty-pond-bib3qpwk.c-5.ap-southeast-1.aws.neon.tech`; database: `neondb`.
+- Rollback snapshot: `pre-b1-release-snapshot-20261215` (`br-young-credit-bi8tiqn4`), created from production before migration and verified `ready` with a successful SQL probe. Snapshot creation: `2026-12-15T13:42:21Z`.
+- Migration `backend/migrations/0002_job_oriented_contract.sql`: applied transactionally to production at approximately `2026-12-15 13:45 UTC`. Post-check confirmed consent/expiry, provider/idempotency/fit/timing columns, unique idempotency index, expiry/provider/status indexes, garment and fit-profile tables, FK and check constraints. Existing session and try-on rows remained present.
+- Seed `backend/seed/garments.sql`: applied at `2026-12-15T13:45:47Z` (seed row timestamps). Two active rows verified: `garment-001` / The Everyday Tee and `garment-002` / The Oversized Tee. Both `provider_image_id` values remain NULL.
+- Static assets verified from Vercel: both `/editorial/tshirt-front.webp` and `/editorial/tshirt-hanger.webp` returned HTTP 200 `image/webp`.
+- PR #19 merged with merge commit `a19a0b9ca38fe638b96e12ccc4deb79728e1f749`; feature branch `feat/backend-b1-job-contract` preserved.
+- Render production service `digital-fitting-room-api` deployed that commit; deploy `dep-dcgk94rtqb8s73avodgg` became `live` at `2026-12-15T13:46:41Z`. Startup logs show DB pool initialized and application startup complete.
+- Live API verification: `/health` 200; `/ready` 200 with `db=connected`, `probe=1`; CORS preflight 200 with exact Vercel origin; `/garments` 200 with the two active rows; `/docs` 200; all three legacy OpenAPI operations report `deprecated=true`.
+- Legacy mock smoke test: `POST /session` 201 with `{session_id}`, omitted-consent warning logged; `POST /tryon` 202 with `{status:"processing"}`; `GET /tryon/{session_id}/status` 200 with `fit_score:null`.
+- New contract smoke test: `POST /sessions` 201 with `session_id` and `expires_at`; `POST /tryons` 202 with app `tryon_id`, provider status and status URL; `GET /tryons/{tryon_id}` 200 with mock `done`, `fit.status=insufficient_data`, and `overall_score=null`.
+- Live Vercel Act III browser test: page loaded 200; selected synthetic fixture `tshirt-front.webp`; the UI reached `YOUR FITTING PREVIEW IS READY`. Browser network capture confirmed legacy `/session` 201, `/tryon` 202 and status polling 200. No personal image was used.
+- Effective mock mode was verified by successful legacy writes; the Render environment listing exposes key names only, not values. `USE_MOCK_CLOTHSY` exists. A stale `CLOTHSY_MOCK` key also remains on the production Render service; it was not changed because the release instructions prohibited environment changes. The application reads `USE_MOCK_CLOTHSY`, not the legacy key.
+- No changes were made to `develop`, `digital-fitting-room-backend`, or Kimi's `feat/axial-polish-pass`. `USE_MOCK_CLOTHSY` was not flipped; no provider image IDs were populated.
+
+The destructive rollback section above remains a contingency only. Prefer restoring the pre-release Render deployment plus a forward database fix; do not restore the database snapshot over live production without explicit incident approval because that would discard post-snapshot writes.
