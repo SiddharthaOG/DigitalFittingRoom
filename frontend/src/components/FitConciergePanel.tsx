@@ -20,8 +20,19 @@ type Message = {
   action?: ConciergeSuggestedAction;
 };
 
-export function FitConciergePanel({ garmentId, fitScore, selectedSize = "", fit = null, sessionId = null, onClose }: {
+export function FitConciergePanel({
+  garmentId,
+  garmentTitle = "",
+  garmentStyleTag = "",
+  fitScore,
+  selectedSize = "",
+  fit = null,
+  sessionId = null,
+  onClose,
+}: {
   garmentId: string;
+  garmentTitle?: string;
+  garmentStyleTag?: string;
   /** @deprecated Use fit.overall_score. */
   fitScore: number | null;
   selectedSize?: string;
@@ -42,10 +53,17 @@ export function FitConciergePanel({ garmentId, fitScore, selectedSize = "", fit 
   const [input, setInput] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [messages, setMessages] = useState<Message[]>([{
+  const resolvedTitle = garmentTitle.trim();
+  const resolvedStyleTag = garmentStyleTag.trim();
+  const garmentLabel = resolvedTitle
+    ? `${resolvedTitle}${resolvedStyleTag ? ` (${resolvedStyleTag})` : ""}`
+    : "";
+  const [messages, setMessages] = useState<Message[]>(() => [{
     id: 1,
     role: "assistant",
-    text: "Welcome to your fitting study. Ask about the estimated score, another size, or this digital garment’s surface.",
+    text: garmentLabel
+      ? `Welcome to your fitting study for ${garmentLabel}. Ask about the estimated score, another size, or this digital garment’s surface.`
+      : "Select a garment to see its reference context. Ask about the estimated score, another size, or this digital study.",
   }]);
 
   useEffect(() => acquireScrollLock(), []);
@@ -54,7 +72,14 @@ export function FitConciergePanel({ garmentId, fitScore, selectedSize = "", fit 
     mountedRef.current = true;
     const panel = panelRef.current;
     if (panel && !reducedMotion) {
-      gsap.fromTo(panel, { xPercent: 100 }, { xPercent: 0, duration: 0.65, ease: "expo.out" });
+      const mobileSheet = window.matchMedia("(max-width: 700px)").matches;
+      gsap.fromTo(
+        panel,
+        mobileSheet ? { yPercent: 100 } : { xPercent: 100 },
+        mobileSheet
+          ? { yPercent: 0, duration: 0.55, ease: "expo.out" }
+          : { xPercent: 0, duration: 0.65, ease: "expo.out" },
+      );
     }
     const frame = window.requestAnimationFrame(() => closeButtonRef.current?.focus());
     const keydown = (event: KeyboardEvent) => {
@@ -126,6 +151,8 @@ export function FitConciergePanel({ garmentId, fitScore, selectedSize = "", fit 
       const response = await askFitConcierge({
         question: trimmed,
         garment_id: garmentId,
+        garment_title: resolvedTitle || undefined,
+        style_tag: resolvedStyleTag || undefined,
         selected_size: selectedSize,
         fit: fit ?? { overall_score: fitScore },
         session_id: sessionId ?? undefined,
@@ -173,7 +200,11 @@ export function FitConciergePanel({ garmentId, fitScore, selectedSize = "", fit 
         </header>
 
         <div className="concierge-panel__study">
-          <span>{garmentId || "GARMENT"} / SIZE {selectedSize || "NOT SELECTED"}</span>
+          <span>
+            {resolvedTitle
+              ? `${resolvedTitle}${resolvedStyleTag ? ` · ${resolvedStyleTag.toUpperCase()}` : ""} / SIZE ${selectedSize || "NOT SELECTED"}`
+              : "Select a garment to see its reference context"}
+          </span>
           <span>
             {(fit?.overall_score ?? fitScore) === null
               ? fit?.status === "insufficient_data" || fit?.confidence === "insufficient_data" ? "FIT / INSUFFICIENT DATA" : "FIT SCORE / NOT YET GENERATED"

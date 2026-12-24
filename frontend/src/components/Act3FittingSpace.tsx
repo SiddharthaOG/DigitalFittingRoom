@@ -125,6 +125,8 @@ export function Act3FittingSpace({
   const referenceMeasurements = selectedGarment?.size_chart?.sizes?.[selectedSize];
   const conciergeProps = {
     garmentId: selectedGarment?.garment_id ?? garmentId ?? "",
+    garmentTitle: selectedGarment?.title ?? "",
+    garmentStyleTag: selectedGarment?.style_tag ?? "",
     fitScore: tryon.fitScore,
     selectedSize,
     fit: tryon.fit,
@@ -160,7 +162,7 @@ export function Act3FittingSpace({
 
   return (
     <>
-    <section className="studio-section" id="studio" aria-labelledby="studio-title">
+    <section className={`studio-section${conciergeOpen ? " is-concierge-open" : ""}`} id="studio" aria-labelledby="studio-title">
       <div className="section-meta"><span>03 / THE FIT</span><span>MAKE ROOM FOR YOU</span></div>
       <div className="studio-layout">
         <div className="studio-copy">
@@ -323,20 +325,25 @@ export function Act3FittingSpace({
               ) : null}
             </div>
           ) : null}
-          <button
-            type="button"
-            className="concierge-trigger"
-            data-cursor-label="ASK FIT CONCIERGE"
-            aria-haspopup="dialog"
-            aria-expanded={conciergeOpen}
-            onClick={() => setConciergeOpen(true)}
-          >
-            ASK FIT CONCIERGE <span aria-hidden="true">↗</span>
-          </button>
         </div>
 
         <div className="studio-frame" data-frame-reveal>
-          <div className="studio-frame-head"><span>YOUR FITTING SPACE</span><span>PREVIEW / 001</span></div>
+          <div className="studio-frame-head">
+            <span>YOUR FITTING SPACE</span>
+            <div className="studio-frame-head__actions">
+              <span className="studio-frame-head__code">PREVIEW / 001</span>
+              <button
+                type="button"
+                className="concierge-trigger concierge-header-trigger"
+                data-cursor-label="FIT CONCIERGE"
+                aria-haspopup="dialog"
+                aria-expanded={conciergeOpen}
+                onClick={() => setConciergeOpen(true)}
+              >
+                FIT CONCIERGE <span aria-hidden="true">↗</span>
+              </button>
+            </div>
+          </div>
           <div className="studio-preview" data-cursor-label={isDemoResult || hasPhoto ? "YOUR FITTING PREVIEW" : "ADD YOUR PHOTO"}>
             {isDemoResult && tryon.resultUrl ? (
               <img className="studio-preview__result" src={tryon.resultUrl} alt="Bundled demo fitting preview; mock result, not a Clothsy render" />
