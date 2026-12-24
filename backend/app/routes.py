@@ -233,9 +233,9 @@ async def create_session(payload: SessionCreateRequest, request: Request) -> Ses
             """
             INSERT INTO sessions (
                 person_image_id, consent, expires_at, person_image_hash,
-                person_image_uploaded_at, person_image_expires_at
+                person_image_uploaded_at, person_image_expires_at, upload_ms
             )
-            VALUES ($1, TRUE, $2, $3, $4, $5)
+            VALUES ($1, TRUE, $2, $3, $4, $5, $6)
             RETURNING id, expires_at
             """,
             image_id,
@@ -243,6 +243,7 @@ async def create_session(payload: SessionCreateRequest, request: Request) -> Ses
             image_hash,
             uploaded_at,
             provider_expires_at,
+            upload_ms,
         )
     logger.info(
         "session_created",

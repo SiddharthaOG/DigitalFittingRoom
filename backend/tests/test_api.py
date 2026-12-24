@@ -75,7 +75,14 @@ class MemoryConnection:
         if "insert into sessions" in compact:
             session_id = uuid4()
             if "person_image_hash" in compact:
-                image_id, expires_at, image_hash, uploaded_at, provider_expires_at = args
+                (
+                    image_id,
+                    expires_at,
+                    image_hash,
+                    uploaded_at,
+                    provider_expires_at,
+                    upload_ms,
+                ) = args
                 consent = True
             else:
                 image_id, consent = args
@@ -83,6 +90,7 @@ class MemoryConnection:
                 image_hash = None
                 uploaded_at = None
                 provider_expires_at = None
+                upload_ms = None
             self.sessions[session_id] = {
                 "id": session_id,
                 "person_image_id": image_id,
@@ -91,7 +99,7 @@ class MemoryConnection:
                 "person_image_hash": image_hash,
                 "person_image_uploaded_at": uploaded_at,
                 "person_image_expires_at": provider_expires_at,
-                "upload_ms": 0,
+                "upload_ms": upload_ms,
             }
             if "returning id, expires_at" in compact:
                 return {"id": session_id, "expires_at": expires_at}
@@ -409,11 +417,11 @@ def client(monkeypatch):
     async def no_lifespan(_app):
         yield
 
-    monkeypatch.setattr(main.app.router, "lifespan_context", no_lifespan)
+    monkeypatch.setattr(main.api.router, "lifespan_context", no_lifespan)
     monkeypatch.setattr(settings, "use_mock_clothsy", True)
     connection = MemoryConnection()
     monkeypatch.setattr(routes, "get_pool", lambda: FakePool(connection))
-    main.app.state.clothsy = None
+    main.api.state.clothsy = None
     with TestClient(main.app) as test_client:
         yield test_client, connection
 
@@ -454,6 +462,13 @@ def test_session_returns_expiry(client):
     result = create_session(test_client)
     assert result["session_id"]
     assert datetime.fromisoformat(result["expires_at"]) > datetime.now(UTC)
+
+
+def test_session_persists_upload_duration(client):
+    test_client, connection = client
+    result = create_session(test_client)
+    session_id = __import__("uuid").UUID(result["session_id"])
+    assert connection.sessions[session_id]["upload_ms"] == 0
 
 
 def test_garment_catalogue_is_database_backed(client):
@@ -567,7 +582,7 @@ def test_catalogue_title_is_authoritative_in_mock_job(client):
 def test_real_mode_without_key_fails_closed_without_mock_session(client, monkeypatch):
     test_client, connection = client
     monkeypatch.setattr(settings, "use_mock_clothsy", False)
-    main.app.state.clothsy = None
+    main.api.state.clothsy = None
     response = test_client.post(
         "/sessions",
         json={"person_image_base64": "ZmFrZQ==", "consent": True},
@@ -614,7 +629,7 @@ def test_legacy_routes_are_disabled_in_real_mode(client, monkeypatch):
 def test_real_session_upload_is_reused_from_24_hour_image_cache(client, monkeypatch):
     test_client, connection = client
     provider = FakeClothsy()
-    main.app.state.clothsy = provider
+    main.api.state.clothsy = provider
     monkeypatch.setattr(settings, "use_mock_clothsy", False)
     payload = {"person_image_base64": "ZmFrZQ==", "consent": True}
 
@@ -635,7 +650,7 @@ def test_real_submission_uses_catalogue_title_provider_image_and_same_key(client
     test_client, connection = client
     session = create_session(test_client)
     provider = FakeClothsy()
-    main.app.state.clothsy = provider
+    main.api.state.clothsy = provider
     monkeypatch.setattr(settings, "use_mock_clothsy", False)
     payload = {
         "session_id": session["session_id"],
@@ -670,7 +685,7 @@ def test_ambiguous_provider_submission_recovers_with_same_key(client, monkeypatc
     test_client, connection = client
     session = create_session(test_client)
     provider = FakeClothsy(create_errors=[ProviderTimeout("ambiguous timeout")])
-    main.app.state.clothsy = provider
+    main.api.state.clothsy = provider
     monkeypatch.setattr(settings, "use_mock_clothsy", False)
     payload = {
         "session_id": session["session_id"],
@@ -705,7 +720,7 @@ def test_provider_rejection_is_persisted_as_failed_not_mock_success(client, monk
     provider = FakeClothsy(
         create_errors=[ProviderRejected("invalid provider request", status_code=400)]
     )
-    main.app.state.clothsy = provider
+    main.api.state.clothsy = provider
     monkeypatch.setattr(settings, "use_mock_clothsy", False)
     response = test_client.post(
         "/tryons",
@@ -730,7 +745,7 @@ def test_real_poll_normalizes_provider_terminal_status(client, monkeypatch):
     test_client, _connection = client
     session = create_session(test_client)
     provider = FakeClothsy()
-    main.app.state.clothsy = provider
+    main.api.state.clothsy = provider
     monkeypatch.setattr(settings, "use_mock_clothsy", False)
     created = test_client.post(
         "/tryons",
@@ -757,7 +772,7 @@ def test_real_mode_refuses_missing_or_expired_garment_provider_image(client, mon
     test_client, connection = client
     session = create_session(test_client)
     provider = FakeClothsy()
-    main.app.state.clothsy = provider
+    main.api.state.clothsy = provider
     monkeypatch.setattr(settings, "use_mock_clothsy", False)
     connection.garments["shirt-blue"]["provider_image_expires_at"] = datetime.now(UTC)
 
@@ -781,7 +796,7 @@ def test_stale_submitting_state_is_recovered_after_process_crash(client, monkeyp
     test_client, connection = client
     session = create_session(test_client)
     provider = FakeClothsy()
-    main.app.state.clothsy = provider
+    main.api.state.clothsy = provider
     monkeypatch.setattr(settings, "use_mock_clothsy", False)
     payload = {
         "session_id": session["session_id"],

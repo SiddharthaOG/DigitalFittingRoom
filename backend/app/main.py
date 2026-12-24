@@ -59,25 +59,17 @@ async def lifespan(app: FastAPI):
         await close_pool()
 
 
-app = FastAPI(
+api = FastAPI(
     title="DigitalFittingRoom API",
     version="0.4.0",
     description="Job-oriented try-on orchestration. Mock provider mode is explicit.",
     lifespan=lifespan,
 )
 
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=settings.cors_origins,
-    allow_origin_regex=settings.cors_origin_regex if settings.cors_origin_regex else None,
-    allow_credentials=False,
-    allow_methods=["GET", "POST", "OPTIONS"],
-    allow_headers=["Content-Type", "Authorization", "Idempotency-Key"],
-)
-app.include_router(router)
+api.include_router(router)
 
 
-@app.exception_handler(HTTPException)
+@api.exception_handler(HTTPException)
 async def http_error_handler(_: Request, exc: HTTPException) -> JSONResponse:
     detail = exc.detail
     if (
@@ -110,7 +102,7 @@ async def http_error_handler(_: Request, exc: HTTPException) -> JSONResponse:
     )
 
 
-@app.exception_handler(RequestValidationError)
+@api.exception_handler(RequestValidationError)
 async def validation_error_handler(_: Request, exc: RequestValidationError) -> JSONResponse:
     consent_missing = any(error.get("loc", ())[-1:] == ("consent",) for error in exc.errors())
     return JSONResponse(
@@ -124,7 +116,7 @@ async def validation_error_handler(_: Request, exc: RequestValidationError) -> J
     )
 
 
-@app.exception_handler(Exception)
+@api.exception_handler(Exception)
 async def unexpected_error_handler(_: Request, exc: Exception) -> JSONResponse:
     logger.exception("Unhandled request failure", exc_info=exc)
     return JSONResponse(
@@ -133,13 +125,13 @@ async def unexpected_error_handler(_: Request, exc: Exception) -> JSONResponse:
     )
 
 
-@app.get("/health", response_model=HealthResponse, tags=["operations"])
+@api.get("/health", response_model=HealthResponse, tags=["operations"])
 async def health() -> HealthResponse:
     """Liveness endpoint; deliberately does not query PostgreSQL."""
     return HealthResponse()
 
 
-@app.get("/ready", tags=["operations"])
+@api.get("/ready", tags=["operations"])
 async def ready() -> dict[str, str | int]:
     """Readiness endpoint; succeeds only when PostgreSQL answers SELECT 1."""
     if not settings.database_url:
@@ -165,3 +157,14 @@ async def ready() -> dict[str, str | int]:
         )
 
     return {"status": "ok", "db": "connected", "probe": probe}
+
+# Keep CORS outside FastAPI's ServerErrorMiddleware. This ensures even an
+# unhandled exception response receives CORS headers for allow-listed origins.
+app = CORSMiddleware(
+    app=api,
+    allow_origins=settings.cors_origins,
+    allow_origin_regex=settings.cors_origin_regex if settings.cors_origin_regex else None,
+    allow_credentials=False,
+    allow_methods=["GET", "POST", "OPTIONS"],
+    allow_headers=["Content-Type", "Authorization", "Idempotency-Key"],
+)
