@@ -199,7 +199,7 @@ export function FitConciergePanel({
           <button ref={closeButtonRef} type="button" onClick={onClose} aria-label="Close fit concierge">✕</button>
         </header>
 
-        <div className="concierge-panel__study">
+        <div className="concierge-panel__study" data-garment-id={garmentId || undefined} data-selected-size={selectedSize || undefined}>
           <span>
             {resolvedTitle
               ? `${resolvedTitle}${resolvedStyleTag ? ` · ${resolvedStyleTag.toUpperCase()}` : ""} / SIZE ${selectedSize || "NOT SELECTED"}`

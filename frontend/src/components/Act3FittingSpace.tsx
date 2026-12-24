@@ -112,7 +112,7 @@ export function Act3FittingSpace({
   const [previousResultCleared, setPreviousResultCleared] = useState(false);
   const closeConcierge = useCallback(() => setConciergeOpen(false), []);
 
-  const selectedGarment = garments.find((garment) => garment.garment_id === selectedGarmentId) ?? garments[0] ?? null;
+  const selectedGarment = garments.find((garment) => garment.garment_id === selectedGarmentId) ?? null;
   const selectedSize = selectedGarment?.sizes.includes(selectedSizeState)
     ? selectedSizeState
     : selectedGarment?.sizes[0] ?? "";
@@ -124,7 +124,7 @@ export function Act3FittingSpace({
   const insufficientData = resultVisible && (!tryon.fit || tryon.fit.confidence === "insufficient_data");
   const referenceMeasurements = selectedGarment?.size_chart?.sizes?.[selectedSize];
   const conciergeProps = {
-    garmentId: selectedGarment?.garment_id ?? garmentId ?? "",
+    garmentId: selectedGarment?.garment_id ?? "",
     garmentTitle: selectedGarment?.title ?? "",
     garmentStyleTag: selectedGarment?.style_tag ?? "",
     fitScore: tryon.fitScore,

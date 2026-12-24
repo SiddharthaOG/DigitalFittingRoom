@@ -6,20 +6,11 @@ import { SolidGarment } from "../scene/objects/SolidGarment";
 import { getCachedSurfaceSamples, normalizeModel } from "../scene/utils/morphGeometry";
 import { particleFragmentShader, particleVertexShader } from "../scene/shaders/morphShaders";
 import { scrollStore } from "../lib/scrollStore";
+import { computeStudyYaw } from "../lib/mobileYaw";
 
 const POINT_COUNT = 50_000;
 const GARMENT_URL = "/models/garment.glb";
 const BODY_URL = "/models/body.glb";
-const MOBILE_YAW_LIMIT = 0.35;
-
-function computeStudyYaw(elapsedTime: number, mouseX: number, reducedMotion: boolean, boundedYaw: boolean) {
-  if (reducedMotion) return THREE.MathUtils.clamp(mouseX * 0.18, -MOBILE_YAW_LIMIT, MOBILE_YAW_LIMIT);
-  if (boundedYaw) {
-    return THREE.MathUtils.clamp(Math.sin(elapsedTime * 0.45) * 0.28 + mouseX * 0.07, -MOBILE_YAW_LIMIT, MOBILE_YAW_LIMIT);
-  }
-  return elapsedTime * 0.16 + mouseX * 0.18;
-}
-
 type MorphSystemProps = {
   color: THREE.Color;
   rimColor: THREE.Color;
