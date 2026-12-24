@@ -20,7 +20,8 @@
   --mono: "Geist Mono", "SFMono-Regular", Consolas, "Liberation Mono", monospace;
 }
 * { box-sizing: border-box; }
-html { scroll-behavior: auto; scroll-padding-top: 5rem; }
+html { scroll-behavior: auto; scroll-padding-top: 88px; }
+#approach, #process, #how-it-works, #studio { scroll-margin-top: 88px; }
 body { margin: 0; min-width: 320px; overflow-x: hidden; background: var(--paper); }
 button, input { font: inherit; }
 button, a, label { -webkit-tap-highlight-color: transparent; }
@@ -231,7 +232,9 @@ img { display: block; max-width: 100%; }
   .morph-caption { right: 1rem; bottom: 1rem; }
   .morph-caption strong { font-size: 1.4rem; }
 
-  .site-nav { height: 72px; padding: 0 1.1rem; }
+  html { scroll-padding-top: 72px; }
+  #approach, #process, #how-it-works, #studio { scroll-margin-top: 72px; }
+  .site-nav { height: 72px; padding: 0 1.1rem; background: var(--paper); backdrop-filter: none; border-bottom: 1px solid var(--line); }
   .brand-symbol { width: 1.9rem; height: 1.9rem; }
   .brand-name { font-size: .48rem; }
   .nav-cta { padding: .72rem .8rem; font-size: .49rem; }
