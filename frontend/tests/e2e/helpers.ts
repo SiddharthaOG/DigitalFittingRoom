@@ -48,7 +48,7 @@ export const garments = [
 
 const completedTryon = (tryonId: string) => ({
   tryon_id: tryonId,
-  status: "done",
+  status: "completed",
   result_url: "/editorial/mock-tryon-result.webp",
   fit: {
     status: "insufficient_data",
