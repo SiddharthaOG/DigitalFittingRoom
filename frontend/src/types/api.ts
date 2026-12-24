@@ -44,7 +44,7 @@ export interface DemoTryonResponse {
   tryon_id: string;
 }
 
-export type TryonStatus = "queued" | "processing" | "done" | "error" | "timeout" | "failed" | "expired";
+export type TryonStatus = "queued" | "processing" | "completed" | "done" | "error" | "timeout" | "failed" | "expired" | "timed_out";
 
 export interface FitZone {
   label?: string;

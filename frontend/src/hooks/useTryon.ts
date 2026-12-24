@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { createDemoTryon, createSession, createTryon, fetchGarments, getTryon } from "../lib/api";
-import type { ApiError, ApiErrorCode, FitPayload, Garment, TimingPayload } from "../types/api";
+import type { ApiError, ApiErrorCode, FitPayload, Garment, TimingPayload, TryonStatus } from "../types/api";
 
 const POLL_INTERVAL_MS = 2_500;
 const POLL_TIMEOUT_MS = 180_000;
@@ -52,6 +52,14 @@ const INITIAL_STATE: TryonFlowState = {
 
 function isApiError(error: unknown): error is ApiError {
   return typeof error === "object" && error !== null && "error" in error && "code" in error;
+}
+
+function isCompletedStatus(status: TryonStatus): boolean {
+  return status === "completed" || status === "done";
+}
+
+function isTimedOutStatus(status: TryonStatus): boolean {
+  return status === "timed_out" || status === "timeout";
 }
 
 function normalizeError(error: unknown): Pick<TryonFlowState, "error" | "errorCode"> {
@@ -186,7 +194,7 @@ function useTryonImplementation(onReveal?: () => void) {
           const result = await getTryon(tryon.tryon_id, controller.signal);
           if (operationRef.current !== operation) return;
 
-          if (result.status === "done") {
+          if (isCompletedStatus(result.status)) {
             clearPollTimers();
             setState({
               status: "done",
@@ -211,7 +219,7 @@ function useTryonImplementation(onReveal?: () => void) {
             onRevealRef.current?.();
             return;
           }
-          if (result.status === "timeout") {
+          if (isTimedOutStatus(result.status)) {
             throw { error: "The fitting service took too long to respond.", code: "timeout" } satisfies ApiError;
           }
           if (["error", "failed", "expired"].includes(result.status)) {
@@ -320,7 +328,7 @@ function useTryonImplementation(onReveal?: () => void) {
           const result = await getTryon(demo.tryon_id, controller.signal);
           if (operationRef.current !== operation) return;
 
-          if (result.status === "done") {
+          if (isCompletedStatus(result.status)) {
             clearPollTimers();
             setState({
               status: "done",
@@ -345,7 +353,7 @@ function useTryonImplementation(onReveal?: () => void) {
             onRevealRef.current?.();
             return;
           }
-          if (result.status === "timeout") {
+          if (isTimedOutStatus(result.status)) {
             throw { error: "The fitting service took too long to respond.", code: "timeout" } satisfies ApiError;
           }
           if (["error", "failed", "expired"].includes(result.status)) {
