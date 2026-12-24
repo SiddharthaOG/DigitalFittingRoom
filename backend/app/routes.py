@@ -233,9 +233,9 @@ async def create_session(payload: SessionCreateRequest, request: Request) -> Ses
             """
             INSERT INTO sessions (
                 person_image_id, consent, expires_at, person_image_hash,
-                person_image_uploaded_at, person_image_expires_at
+                person_image_uploaded_at, person_image_expires_at, upload_ms
             )
-            VALUES ($1, TRUE, $2, $3, $4, $5)
+            VALUES ($1, TRUE, $2, $3, $4, $5, $6)
             RETURNING id, expires_at
             """,
             image_id,
@@ -243,6 +243,7 @@ async def create_session(payload: SessionCreateRequest, request: Request) -> Ses
             image_hash,
             uploaded_at,
             provider_expires_at,
+            upload_ms,
         )
     logger.info(
         "session_created",
@@ -284,6 +285,7 @@ async def _reserve_tryon(
     payload: TryOnCreateRequest,
     garment: Any,
     fingerprint: str,
+    upload_ms: int | None,
 ) -> tuple[UUID, bool, Any]:
     existing = await connection.fetchrow(
         """
@@ -313,11 +315,11 @@ async def _reserve_tryon(
             session_id, garment_id, garment_title, provider_tryon_id,
             idempotency_key, request_fingerprint, status, fit_payload,
             provider_status, provider_submission_state, provider_submission_attempts,
-            provider_submitted_at
+            provider_submitted_at, upload_ms
         )
         VALUES (
             $1, $2, $3, $4, $5, $6, $7, $8::jsonb,
-            $9, $10, $11, $12
+            $9, $10, $11, $12, $13
         )
         ON CONFLICT (idempotency_key) DO NOTHING
         RETURNING id, request_fingerprint, provider_tryon_id, provider_status,
@@ -344,6 +346,7 @@ async def _reserve_tryon(
         initial_submission_state,
         1 if settings.use_mock_clothsy else 0,
         datetime.now(timezone.utc) if settings.use_mock_clothsy else None,
+        upload_ms,
     )
     if row is not None:
         return row["id"], True, row
@@ -586,6 +589,7 @@ async def create_tryon(
             payload,
             garment,
             fingerprint,
+            session["upload_ms"],
         )
 
     if settings.use_mock_clothsy:

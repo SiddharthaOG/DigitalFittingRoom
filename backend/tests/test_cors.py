@@ -1,6 +1,7 @@
 from contextlib import asynccontextmanager
 
 import pytest
+from fastapi.routing import APIRoute
 from fastapi.testclient import TestClient
 
 from app import main
@@ -18,8 +19,8 @@ def client(monkeypatch):
     async def no_lifespan(_app):
         yield
 
-    monkeypatch.setattr(main.app.router, "lifespan_context", no_lifespan)
-    with TestClient(main.app) as test_client:
+    monkeypatch.setattr(main.api.router, "lifespan_context", no_lifespan)
+    with TestClient(main.app, raise_server_exceptions=False) as test_client:
         yield test_client
 
 
@@ -65,3 +66,31 @@ def test_unapproved_origins_are_rejected(client: TestClient, origin: str) -> Non
 
     assert response.status_code == 400
     assert "access-control-allow-origin" not in response.headers
+
+
+def test_unhandled_500_keeps_cors_for_allowed_origin_only(client):
+    async def explode():
+        raise RuntimeError("simulated unhandled failure")
+
+    route = APIRoute("/__test/unhandled", explode, methods=["GET"])
+    main.api.router.routes.append(route)
+    try:
+        allowed = client.get(
+            "/__test/unhandled",
+            headers={"Origin": PRODUCTION_ORIGIN},
+        )
+        assert allowed.status_code == 500
+        assert allowed.json() == {
+            "error": "Internal server error",
+            "code": "internal_error",
+        }
+        assert allowed.headers["access-control-allow-origin"] == PRODUCTION_ORIGIN
+
+        denied = client.get(
+            "/__test/unhandled",
+            headers={"Origin": "https://evil.example"},
+        )
+        assert denied.status_code == 500
+        assert "access-control-allow-origin" not in denied.headers
+    finally:
+        main.api.router.routes.remove(route)
