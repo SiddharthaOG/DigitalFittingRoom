@@ -10,6 +10,15 @@ import { scrollStore } from "../lib/scrollStore";
 const POINT_COUNT = 50_000;
 const GARMENT_URL = "/models/garment.glb";
 const BODY_URL = "/models/body.glb";
+const MOBILE_YAW_LIMIT = 0.35;
+
+function computeStudyYaw(elapsedTime: number, mouseX: number, reducedMotion: boolean, boundedYaw: boolean) {
+  if (reducedMotion) return THREE.MathUtils.clamp(mouseX * 0.18, -MOBILE_YAW_LIMIT, MOBILE_YAW_LIMIT);
+  if (boundedYaw) {
+    return THREE.MathUtils.clamp(Math.sin(elapsedTime * 0.45) * 0.28 + mouseX * 0.07, -MOBILE_YAW_LIMIT, MOBILE_YAW_LIMIT);
+  }
+  return elapsedTime * 0.16 + mouseX * 0.18;
+}
 
 type MorphSystemProps = {
   color: THREE.Color;
@@ -17,9 +26,10 @@ type MorphSystemProps = {
   viewportRef: RefObject<HTMLDivElement | null>;
   variant: "garment" | "human";
   reducedMotion: boolean;
+  boundedYaw?: boolean;
 };
 
-export function MorphSystem({ color, rimColor, viewportRef, variant, reducedMotion }: MorphSystemProps) {
+export function MorphSystem({ color, rimColor, viewportRef, variant, reducedMotion, boundedYaw = false }: MorphSystemProps) {
   const { scene: garmentScene } = useGLTF(GARMENT_URL);
   const { scene: bodyScene } = useGLTF(BODY_URL);
   const { gl } = useThree();
@@ -76,7 +86,9 @@ export function MorphSystem({ color, rimColor, viewportRef, variant, reducedMoti
     if (!viewport) return;
 
     const move = (event: PointerEvent) => {
+      if (event.pointerType === "touch") return;
       const bounds = viewport.getBoundingClientRect();
+      if (!bounds.width || !bounds.height) return;
       uniforms.uMouse.value.set(
         THREE.MathUtils.clamp(((event.clientX - bounds.left) / bounds.width) * 2 - 1, -1, 1),
         THREE.MathUtils.clamp(-((event.clientY - bounds.top) / bounds.height) * 2 + 1, -1, 1),
@@ -85,9 +97,11 @@ export function MorphSystem({ color, rimColor, viewportRef, variant, reducedMoti
     const leave = () => uniforms.uMouse.value.set(0, 0);
     viewport.addEventListener("pointermove", move, { passive: true });
     viewport.addEventListener("pointerleave", leave);
+    viewport.addEventListener("pointercancel", leave);
     return () => {
       viewport.removeEventListener("pointermove", move);
       viewport.removeEventListener("pointerleave", leave);
+      viewport.removeEventListener("pointercancel", leave);
     };
   }, [uniforms, viewportRef]);
 
@@ -106,9 +120,12 @@ export function MorphSystem({ color, rimColor, viewportRef, variant, reducedMoti
     points.visible = uniforms.uProgress.value > 0.012;
 
     if (pointsGroup.current) {
-      pointsGroup.current.rotation.y = reducedMotion
-        ? uniforms.uMouse.value.x * 0.18
-        : state.clock.elapsedTime * 0.16 + uniforms.uMouse.value.x * 0.18;
+      pointsGroup.current.rotation.y = computeStudyYaw(
+        state.clock.elapsedTime,
+        uniforms.uMouse.value.x,
+        reducedMotion,
+        boundedYaw,
+      );
       pointsGroup.current.rotation.x = THREE.MathUtils.damp(pointsGroup.current.rotation.x, uniforms.uMouse.value.y * -0.09, 4, delta);
       pointsGroup.current.rotation.z = THREE.MathUtils.damp(pointsGroup.current.rotation.z, uniforms.uMouse.value.x * -0.055, 4, delta);
       const breath = reducedMotion ? 1 : 1 + Math.sin(state.clock.elapsedTime * 0.72) * 0.004 * uniforms.uProgress.value;
@@ -126,6 +143,7 @@ export function MorphSystem({ color, rimColor, viewportRef, variant, reducedMoti
           progress={uniforms.uProgress}
           mouse={uniforms.uMouse}
           reducedMotion={reducedMotion}
+          boundedYaw={boundedYaw}
         />
       ) : null}
       <group ref={pointsGroup}><primitive object={points} /></group>

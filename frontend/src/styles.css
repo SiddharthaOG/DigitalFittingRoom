@@ -279,7 +279,7 @@ img { display: block; max-width: 100%; }
 html, body, #root { min-height: 100%; }
 body { background: #eee9df; }
 .site-shell { position: relative; z-index: 1; isolation: isolate; background: transparent; }
-.story-canvas-layer { position: fixed; inset: 0; z-index: 2; width: 100vw; height: 100svh; pointer-events: none; overflow: hidden; }
+.story-canvas-layer { position: fixed; inset: 0; z-index: 2; width: 100%; height: 100svh; height: 100lvh; pointer-events: none; overflow: hidden; }
 /* Canvas sets inline pointer-events:auto; the tracked View elements own 3D pointer input. */
 .story-canvas { position: absolute; inset: 0; pointer-events: none !important; }
 .story-canvas canvas { display: block; width: 100%; height: 100%; pointer-events: none; }

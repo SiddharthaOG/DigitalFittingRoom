@@ -3,15 +3,18 @@ import { useFrame } from "@react-three/fiber";
 import * as THREE from "three";
 import { solidDissolveNoise } from "../shaders/morphShaders";
 
+const MOBILE_YAW_LIMIT = 0.35;
+
 type SolidGarmentProps = {
   model: THREE.Group;
   color: THREE.Color;
   progress: THREE.IUniform<number>;
   mouse: THREE.IUniform<THREE.Vector2>;
   reducedMotion: boolean;
+  boundedYaw?: boolean;
 };
 
-export function SolidGarment({ model, color, progress, mouse, reducedMotion }: SolidGarmentProps) {
+export function SolidGarment({ model, color, progress, mouse, reducedMotion, boundedYaw = false }: SolidGarmentProps) {
   const tilt = useRef<THREE.Group>(null);
   const spinner = useRef<THREE.Group>(null);
 
@@ -88,7 +91,11 @@ export function SolidGarment({ model, color, progress, mouse, reducedMotion }: S
       tilt.current.rotation.z = THREE.MathUtils.damp(tilt.current.rotation.z, mouse.value.x * -0.055, 4, delta);
     }
     if (spinner.current) {
-      spinner.current.rotation.y = reducedMotion ? mouse.value.x * 0.18 : state.clock.elapsedTime * 0.16 + mouse.value.x * 0.18;
+      spinner.current.rotation.y = reducedMotion
+        ? THREE.MathUtils.clamp(mouse.value.x * 0.18, -MOBILE_YAW_LIMIT, MOBILE_YAW_LIMIT)
+        : boundedYaw
+          ? THREE.MathUtils.clamp(Math.sin(state.clock.elapsedTime * 0.45) * 0.28 + mouse.value.x * 0.07, -MOBILE_YAW_LIMIT, MOBILE_YAW_LIMIT)
+          : state.clock.elapsedTime * 0.16 + mouse.value.x * 0.18;
     }
 
     materials.forEach((material) => {
