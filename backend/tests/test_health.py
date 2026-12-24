@@ -10,7 +10,7 @@ def test_health_returns_exact_contract(monkeypatch) -> None:
     async def no_lifespan(_app):
         yield
 
-    monkeypatch.setattr(main.app.router, "lifespan_context", no_lifespan)
+    monkeypatch.setattr(main.api.router, "lifespan_context", no_lifespan)
     monkeypatch.setattr(main.settings, "database_url", "")
     monkeypatch.setattr(db, "_pool", None)
 
@@ -26,7 +26,7 @@ def test_ready_returns_service_unavailable_without_database(monkeypatch) -> None
     async def no_lifespan(_app):
         yield
 
-    monkeypatch.setattr(main.app.router, "lifespan_context", no_lifespan)
+    monkeypatch.setattr(main.api.router, "lifespan_context", no_lifespan)
     monkeypatch.setattr(main.settings, "database_url", "")
 
     with TestClient(main.app) as client:
@@ -60,7 +60,7 @@ def test_ready_returns_connected_when_probe_succeeds(monkeypatch) -> None:
     async def no_lifespan(_app):
         yield
 
-    monkeypatch.setattr(main.app.router, "lifespan_context", no_lifespan)
+    monkeypatch.setattr(main.api.router, "lifespan_context", no_lifespan)
     monkeypatch.setattr(main.settings, "database_url", "postgresql://test")
     monkeypatch.setattr(main, "get_pool", lambda: FakePool())
 
