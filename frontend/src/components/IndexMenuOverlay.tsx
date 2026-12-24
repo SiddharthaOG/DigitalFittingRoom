@@ -102,13 +102,14 @@ export function IndexMenuOverlay({ onClose }: { onClose: () => void }) {
     if (!overlay || !sidebar || !panel || !geometry || !geometryDrift) return;
 
     gsap.set(overlay, { autoAlpha: 1 });
-    if (reducedMotion) {
-      gsap.set([panel, sidebar], { clearProps: "clipPath,transform" });
-      return;
-    }
-
     const labels = overlay.querySelectorAll(".index-menu__row-label-wrap");
     const detailItems = overlay.querySelectorAll(".index-menu__header, .index-menu__social, .index-menu__micro");
+    if (reducedMotion) {
+      gsap.set([panel, sidebar], { clearProps: "clipPath,transform" });
+      gsap.set(labels, { yPercent: 0, opacity: 1 });
+      gsap.set(detailItems, { yPercent: 0, opacity: 1 });
+      return;
+    }
     const context = gsap.context(() => {
       gsap.timeline()
         .fromTo(panel, { clipPath: PANEL_CLOSED_LEFT }, { clipPath: PANEL_OPEN, duration: 0.85, ease: "expo.inOut" }, 0)

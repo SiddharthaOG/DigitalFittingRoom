@@ -18,7 +18,10 @@ export function Act2DigitalHuman({ viewportRef }: {
         <div className="approach-copy" data-fade>
           <p className="large-copy">A digital body takes shape from thousands of points, turning an abstract size chart into a presence you can understand.</p>
           <p>As the garment recedes, a human silhouette gathers from a field of light. It is the bridge between the piece you choose and the person who wears it.</p>
-          <a href="#process" className="underlined-link">THE BODY, IN A NEW LIGHT <span>↘</span></a>
+          <a href="#process" className="underlined-link" onClick={(event) => {
+            event.preventDefault();
+            window.dispatchEvent(new CustomEvent<string>("dfr:navigate", { detail: "#process" }));
+          }}>THE BODY, IN A NEW LIGHT <span>↘</span></a>
         </div>
       </div>
       <div

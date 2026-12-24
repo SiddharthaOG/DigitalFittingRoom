@@ -991,7 +991,7 @@ html.is-scroll-locked, html.is-scroll-locked body { overflow: hidden; }
 .studio-frame-head { gap: .75rem; min-height: 56px; padding: .45rem .85rem .45rem 1.25rem; }
 .studio-frame-head__actions { display: flex; align-items: center; gap: .75rem; }
 .concierge-header-trigger {
-  min-height: 46px;
+  min-height: 48px;
   box-sizing: border-box;
   margin-top: 0;
   gap: .55rem;
@@ -1128,6 +1128,7 @@ html.is-scroll-locked, html.is-scroll-locked body { overflow: hidden; }
   .concierge-disclaimer, .concierge-error { margin-left: 1.15rem; margin-right: 1.15rem; }
 
   .nav-cta, .upload-button, .studio-section button { min-height: 44px; }
+  .studio-section .concierge-header-trigger { min-height: 48px; }
   .visual-caption .swatch-dock .swatch { width: 44px; height: 44px; }
 }
 

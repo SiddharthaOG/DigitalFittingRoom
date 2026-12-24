@@ -22,7 +22,6 @@ export function useEditorialMotion({ root, heroViewport, bodyViewport }: MotionR
       smoothWheel: true,
       syncTouch: false,
       wheelMultiplier: 0.9,
-      anchors: true,
     });
     lenisRef.current = lenis;
     const tick = lenis ? (time: number) => lenis.raf(time * 1000) : null;
@@ -80,14 +79,30 @@ export function useEditorialMotion({ root, heroViewport, bodyViewport }: MotionR
       const selector = (event as CustomEvent<string>).detail;
       const target = document.querySelector<HTMLElement>(selector);
       if (!target) return;
+      if (window.location.hash !== selector) window.history.pushState(null, "", selector);
       if (!reducedMotion && lenisRef.current) {
+        lenisRef.current.resize();
         lenisRef.current.scrollTo(target, { offset: -88, duration: 1.25 });
       } else {
         target.scrollIntoView({ behavior: "auto", block: "start" });
       }
     };
+    const onAnchorClick = (event: MouseEvent) => {
+      if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+      if (!(event.target instanceof Element)) return;
+      const anchor = event.target.closest<HTMLAnchorElement>("a[href]");
+      if (!anchor || (anchor.target && anchor.target !== "_self")) return;
+      const url = new URL(anchor.href, window.location.href);
+      if (url.origin !== window.location.origin || url.pathname !== window.location.pathname || url.search !== window.location.search || !url.hash) return;
+      event.preventDefault();
+      onNavigate(new CustomEvent<string>("dfr:navigate", { detail: decodeURIComponent(url.hash) }));
+    };
     window.addEventListener("dfr:navigate", onNavigate);
-    return () => window.removeEventListener("dfr:navigate", onNavigate);
+    document.addEventListener("click", onAnchorClick);
+    return () => {
+      window.removeEventListener("dfr:navigate", onNavigate);
+      document.removeEventListener("click", onAnchorClick);
+    };
   }, [reducedMotion]);
 
   useEffect(() => {

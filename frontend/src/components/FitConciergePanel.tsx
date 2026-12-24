@@ -113,13 +113,6 @@ export function FitConciergePanel({
   }, [onClose, reducedMotion]);
 
   useEffect(() => {
-    const previouslyFocused = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-    return () => {
-      if (previouslyFocused?.isConnected) previouslyFocused.focus({ preventScroll: true });
-    };
-  }, []);
-
-  useEffect(() => {
     const thread = threadRef.current;
     if (thread) thread.scrollTo({ top: thread.scrollHeight, behavior: reducedMotion ? "auto" : "smooth" });
   }, [busy, messages, reducedMotion]);
@@ -196,7 +189,7 @@ export function FitConciergePanel({
             <span><ScrambleText text="AXIAL TECHNOLOGIES" auto /></span>
             <h2 id="concierge-title">FIT CONCIERGE</h2>
           </div>
-          <button ref={closeButtonRef} type="button" onClick={onClose} aria-label="Close fit concierge">✕</button>
+          <button ref={closeButtonRef} type="button" autoFocus onClick={onClose} aria-label="Close fit concierge">✕</button>
         </header>
 
         <div className="concierge-panel__study" data-garment-id={garmentId || undefined} data-selected-size={selectedSize || undefined}>

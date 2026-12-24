@@ -3,6 +3,7 @@ import { useGLTF, useProgress } from "@react-three/drei";
 import gsap from "gsap";
 import { KineticTextRing } from "./KineticTextRing";
 import { ScrambleText } from "./ScrambleText";
+import { acquireScrollLock } from "../lib/scrollLock";
 
 useGLTF.preload("/models/garment.glb");
 useGLTF.preload("/models/body.glb");
@@ -38,11 +39,7 @@ export function Loader({ onComplete }: { onComplete: () => void }) {
     onCompleteRef.current();
   };
 
-  useEffect(() => {
-    const previousOverflow = document.body.style.overflow;
-    document.body.style.overflow = "hidden";
-    return () => { document.body.style.overflow = previousOverflow; };
-  }, []);
+  useEffect(() => acquireScrollLock(), []);
 
   // Never let an asset manager or a stalled GSAP timeline keep the page locked.
   useEffect(() => {

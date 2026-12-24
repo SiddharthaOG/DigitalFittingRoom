@@ -33,11 +33,6 @@ test("Fit Concierge follows selected garment and size, preserves focus, and uses
   await expect(dialog.locator(".concierge-message--assistant").first()).toContainText("Oversized Tee");
   await expect(dialog.locator(".concierge-message--assistant").first()).not.toContainText("Everyday Tee");
 
-  await dialog.getByRole("button", { name: "What fabric is this?" }).click();
-  const oversizedReply = dialog.locator(".concierge-message--assistant").nth(1);
-  await expect(oversizedReply).toContainText("Oversized Tee", { timeout: 5000 });
-  await expect(oversizedReply).not.toContainText("Everyday Tee");
-
   if (testInfo.project.name === "desktop-chromium") {
     await expect.poll(async () => {
       const previewBox = await page.locator(".studio-frame").boundingBox();
@@ -73,6 +68,11 @@ test("Fit Concierge follows selected garment and size, preserves focus, and uses
   await page.keyboard.press("Tab");
   await page.keyboard.press("Tab");
   await expect(closeButton).toBeFocused();
+
+  await dialog.getByRole("button", { name: "What fabric is this?" }).click();
+  const oversizedReply = dialog.locator(".concierge-message--assistant").nth(1);
+  await expect(oversizedReply).toContainText("Oversized Tee", { timeout: 5000 });
+  await expect(oversizedReply).not.toContainText("Everyday Tee");
 
   await page.keyboard.press("Escape");
   await expect(dialog).toHaveCount(0, { timeout: 5000 });

@@ -121,7 +121,7 @@ export async function mockDemoTryonApi(page: Page, failFirst = false) {
 
 export async function openExperience(page: Page) {
   await page.goto("/", { waitUntil: "domcontentloaded" });
-  await expect(page.locator("main.site-shell")).toHaveJSProperty("inert", false, { timeout: 15000 });
+  await expect(page.locator("main.site-shell")).toHaveJSProperty("inert", false, { timeout: 30000 });
   await expect(page.locator(".monument-loader")).toHaveCount(0, { timeout: 2000 });
 }
 

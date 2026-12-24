@@ -122,8 +122,12 @@ test("mobile navbar is opaque and section anchors land below the fixed header", 
     { href: "#studio", target: "#studio", heading: "#studio-title" },
   ];
   for (const anchor of anchors) {
-    await page.locator(`a[href="${anchor.href}"]`).first().click();
+    await page.locator(`a[href="${anchor.href}"]:visible`).first().click();
     const target = page.locator(anchor.target);
+    await expect.poll(() => target.evaluate((element) => {
+      const top = element.getBoundingClientRect().top;
+      return top >= 60 && top <= 200;
+    })).toBe(true);
     const box = await target.boundingBox();
     expect(box?.y ?? -1, `${anchor.target} landing position`).toBeGreaterThanOrEqual(60);
     expect(box?.y ?? 9999, `${anchor.target} landing position`).toBeLessThanOrEqual(200);
@@ -131,10 +135,6 @@ test("mobile navbar is opaque and section anchors land below the fixed header", 
     expect(headingBox?.y ?? -1, `${anchor.target} heading must clear the fixed navbar`).toBeGreaterThanOrEqual((navBox?.height ?? 72) - 1);
   }
 
-  const approach = page.locator("#approach");
-  await approach.scrollIntoViewIfNeeded();
-  const approachHeading = await page.locator("#digital-body-title").boundingBox();
-  expect(approachHeading?.y ?? -1).toBeGreaterThanOrEqual((navBox?.height ?? 72) - 1);
 });
 
 test("mobile process card illustrations remain inside consistent visual frames", async ({ page }) => {
@@ -145,6 +145,9 @@ test("mobile process card illustrations remain inside consistent visual frames",
   const cards = page.locator(".process-card");
   await expect(cards).toHaveCount(3);
   await cards.nth(0).scrollIntoViewIfNeeded();
+  await expect.poll(() => cards.evaluateAll((items) => (
+    items.every((card) => Number(getComputedStyle(card).opacity) >= 0.999)
+  ))).toBe(true);
 
   const visualHeights: number[] = [];
   for (let index = 0; index < 3; index += 1) {

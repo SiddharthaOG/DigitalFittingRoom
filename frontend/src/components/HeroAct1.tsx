@@ -55,10 +55,16 @@ export function HeroAct1({ viewportRef, activeColor, onColorChange }: HeroAct1Pr
           A more considered way to discover how a garment looks, moves and belongs to you — before it ever reaches your door.
         </p>
         <div className="hero-actions" data-fade>
-          <a className="button-primary" href="#studio" data-magnetic>
+          <a className="button-primary" href="#studio" data-magnetic onClick={(event) => {
+            event.preventDefault();
+            window.dispatchEvent(new CustomEvent<string>("dfr:navigate", { detail: "#studio" }));
+          }}>
             EXPLORE YOUR FIT <span aria-hidden="true">↗</span>
           </a>
-          <a className="text-link" href="#approach">DISCOVER THE EXPERIENCE <span>↓</span></a>
+          <a className="text-link" href="#approach" onClick={(event) => {
+            event.preventDefault();
+            window.dispatchEvent(new CustomEvent<string>("dfr:navigate", { detail: "#approach" }));
+          }}>DISCOVER THE EXPERIENCE <span>↓</span></a>
         </div>
         <div className="hero-index" data-fade><span>01</span><i /> THE APPROACH / OBJECT TO BODY</div>
       </div>

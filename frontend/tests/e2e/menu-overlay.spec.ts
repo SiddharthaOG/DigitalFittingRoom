@@ -36,7 +36,9 @@ test("menu locks scroll, closes with Escape, and navigates to The Approach", asy
 
   await openButton.click();
   await expect(dialog).toBeVisible();
-  await dialog.locator('.index-menu__nav a[href="#approach"]').click();
+  const approachLink = dialog.locator('.index-menu__nav a[href="#approach"]');
+  await expect(approachLink.locator(".index-menu__row-label-wrap")).toHaveCSS("opacity", "1");
+  await approachLink.click();
   await expect(dialog).toHaveCount(0, { timeout: 5000 });
   await expect(page.locator("html")).not.toHaveClass(/is-scroll-locked/);
   await expect.poll(() => page.locator("#approach").evaluate((element) => (

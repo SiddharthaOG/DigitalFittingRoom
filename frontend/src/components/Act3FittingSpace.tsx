@@ -1,4 +1,4 @@
-import { useCallback, useState, type CSSProperties } from "react";
+import { useCallback, useRef, useState, type CSSProperties } from "react";
 import type { StartTryonInput, TryonFlowState } from "../hooks/useTryon";
 import type { FitZone, Garment } from "../types/api";
 import { FitConciergePanel } from "./FitConciergePanel";
@@ -103,6 +103,7 @@ export function Act3FittingSpace({
   onResetTryon,
 }: Act3FittingSpaceProps) {
   const [conciergeOpen, setConciergeOpen] = useState(false);
+  const conciergeTriggerRef = useRef<HTMLButtonElement>(null);
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [selectedGarmentId, setSelectedGarmentId] = useState(garmentId ?? "");
   const [selectedSizeState, setSelectedSizeState] = useState("");
@@ -110,9 +111,13 @@ export function Act3FittingSpace({
   const [localError, setLocalError] = useState<string | null>(null);
   const [readingPhoto, setReadingPhoto] = useState(false);
   const [previousResultCleared, setPreviousResultCleared] = useState(false);
-  const closeConcierge = useCallback(() => setConciergeOpen(false), []);
+  const closeConcierge = useCallback(() => {
+    setConciergeOpen(false);
+    window.requestAnimationFrame(() => conciergeTriggerRef.current?.focus({ preventScroll: true }));
+  }, []);
 
-  const selectedGarment = garments.find((garment) => garment.garment_id === selectedGarmentId) ?? null;
+  const selectedGarment = garments.find((garment) => garment.garment_id === selectedGarmentId)
+    ?? (!selectedGarmentId && !garmentsLoading ? garments[0] ?? null : null);
   const selectedSize = selectedGarment?.sizes.includes(selectedSizeState)
     ? selectedSizeState
     : selectedGarment?.sizes[0] ?? "";
@@ -333,6 +338,7 @@ export function Act3FittingSpace({
             <div className="studio-frame-head__actions">
               <span className="studio-frame-head__code">PREVIEW / 001</span>
               <button
+                ref={conciergeTriggerRef}
                 type="button"
                 className="concierge-trigger concierge-header-trigger"
                 data-cursor-label="FIT CONCIERGE"
