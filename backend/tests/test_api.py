@@ -154,6 +154,7 @@ class MemoryConnection:
                 submission_state,
                 attempts,
                 submitted_at,
+                upload_ms,
             ) = args
             job_id = uuid4()
             row = {
@@ -173,7 +174,7 @@ class MemoryConnection:
                 "fit_payload": json.loads(fit_payload),
                 "created_at": datetime.now(UTC),
                 "completed_at": None,
-                "upload_ms": 0,
+                "upload_ms": upload_ms,
                 "tryon_ms": None,
                 "poll_total_ms": 0,
                 "end_to_end_ms": None,
@@ -477,6 +478,27 @@ def test_garment_catalogue_is_database_backed(client):
     assert response.status_code == 200
     assert response.json()[0]["garment_id"] == "shirt-blue"
     assert "provider_image_id" not in response.json()[0]
+
+
+def test_tryon_copies_session_upload_duration_into_job(client):
+    test_client, connection = client
+    session = create_session(test_client)
+    session_id = __import__("uuid").UUID(session["session_id"])
+    connection.sessions[session_id]["upload_ms"] = 123
+
+    response = test_client.post(
+        "/tryons",
+        json={
+            "session_id": session["session_id"],
+            "garment_id": "shirt-blue",
+            "garment_title": "Blue shirt",
+            "consent": True,
+            "idempotency_key": "session-upload-duration-001",
+        },
+    )
+
+    assert response.status_code == 202, response.text
+    assert next(iter(connection.jobs.values()))["upload_ms"] == 123
 
 
 def test_multiple_tryons_are_independent_and_idempotent(client):
