@@ -36,7 +36,15 @@ class FitAssessment(BaseModel):
     zones: list[dict[str, object]] = Field(default_factory=list)
 
 
-ProviderStatus = Literal["queued", "processing", "completed", "failed", "timed_out"]
+ProviderSubmissionState = Literal["pending", "submitting", "submitted", "unknown", "failed"]
+ProviderStatus = Literal[
+    "queued",
+    "processing",
+    "completed",
+    "failed",
+    "timed_out",
+    "submission_unknown",
+]
 
 
 class DemoTryOnResponse(BaseModel):
@@ -48,6 +56,9 @@ class TryOnCreateResponse(BaseModel):
     tryon_id: UUID
     provider_status: ProviderStatus
     status_url: str
+    provider_submission_state: ProviderSubmissionState | None = None
+    provider_job_confirmed: bool | None = None
+    last_error_code: str | None = None
 
 
 class TryOnStatusResponse(BaseModel):
@@ -61,6 +72,9 @@ class TryOnStatusResponse(BaseModel):
     tryon_ms: int | None = None
     poll_total_ms: int | None = None
     end_to_end_ms: int | None = None
+    provider_submission_state: ProviderSubmissionState | None = None
+    provider_job_confirmed: bool | None = None
+    last_error_code: str | None = None
 
 
 class GarmentResponse(BaseModel):

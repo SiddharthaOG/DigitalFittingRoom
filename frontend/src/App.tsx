@@ -23,7 +23,19 @@ export default function App() {
   const [photo, setPhoto] = useState<File | null>(null);
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
   const reducedMotion = useReducedMotion();
-  const { startTryon, startDemoTryon, retry, newAttempt, resetTryon, garments, garmentsLoading, garmentsError, ...tryon } = useTryon();
+  const {
+    startTryon,
+    startDemoTryon,
+    checkTryonStatus,
+    retrySameKey,
+    retry,
+    newAttempt,
+    resetTryon,
+    garments,
+    garmentsLoading,
+    garmentsError,
+    ...tryon
+  } = useTryon();
 
   useEditorialMotion({ root: rootRef, heroViewport: heroViewportRef, bodyViewport: bodyViewportRef }, loaderVisible, reducedMotion);
 
@@ -75,6 +87,8 @@ export default function App() {
         garmentsError={garmentsError}
         onStartTryon={startTryon}
         onStartDemoTryon={startDemoTryon}
+        onCheckStatus={checkTryonStatus}
+        onRetrySameKey={retrySameKey}
         onRetry={retry}
         onNewAttempt={newAttempt}
         onResetTryon={resetTryon}

@@ -8,6 +8,7 @@ const UPLOAD_LABELS = {
   idle: "ADD YOUR PHOTO",
   uploading: "PREPARING YOUR PHOTO",
   processing: "CREATING YOUR FIT",
+  submission_unknown: "AWAITING CONFIRMATION",
   done: "CHANGE YOUR PHOTO",
   error: "CHANGE YOUR PHOTO",
 } as const;
@@ -17,6 +18,7 @@ const ERROR_COPY: Record<NonNullable<TryonFlowState["errorCode"]>, string> = {
   validation: "Check your photo, garment, size, and consent, then try again.",
   provider_busy: "The fitting provider is busy. Please wait a moment and retry.",
   timeout: "The fitting service took too long to respond. Please retry.",
+  submission_unknown: "We couldn’t confirm whether the provider started this fitting. Do not start a new fitting — check status or retry with the same key.",
   general: "We couldn’t complete your fitting. Please try again.",
 };
 
@@ -44,6 +46,8 @@ type Act3FittingSpaceProps = {
   garmentsError?: string | null;
   onStartTryon?: (input: StartTryonInput) => void | Promise<void>;
   onStartDemoTryon?: () => void | Promise<void>;
+  onCheckStatus?: () => void | Promise<void>;
+  onRetrySameKey?: () => void | Promise<void>;
   onRetry?: () => void | Promise<void>;
   onNewAttempt?: () => void | Promise<void>;
   onResetTryon?: () => void;
@@ -98,6 +102,8 @@ export function Act3FittingSpace({
   garmentsError,
   onStartTryon,
   onStartDemoTryon,
+  onCheckStatus,
+  onRetrySameKey,
   onRetry,
   onNewAttempt,
   onResetTryon,
@@ -116,9 +122,19 @@ export function Act3FittingSpace({
   const selectedSize = selectedGarment?.sizes.includes(selectedSizeState)
     ? selectedSizeState
     : selectedGarment?.sizes[0] ?? "";
+  const submissionUnknown = tryon.status === "submission_unknown";
   const busy = readingPhoto || tryon.status === "uploading" || tryon.status === "processing";
+  const locked = busy || submissionUnknown;
   const hasPhoto = Boolean(selectedFile || previewUrl);
-  const canSubmit = Boolean(selectedFile && selectedGarment && selectedSize && consent && onStartTryon && !busy);
+  const canSubmit = Boolean(selectedFile && selectedGarment && selectedSize && consent && onStartTryon && !locked);
+  const canCheckStatus = Boolean(submissionUnknown && onCheckStatus && tryon.tryonId);
+  const canRetrySameKey = Boolean(
+    submissionUnknown
+      && onRetrySameKey
+      && tryon.sessionId
+      && tryon.lastErrorCode !== "PROVIDER_PERSISTENCE_FAILED"
+      && tryon.lastErrorCode !== "PROVIDER_SUBMISSION_ATTEMPTS_EXHAUSTED",
+  );
   const resultVisible = tryon.status === "done" && Boolean(tryon.resultUrl) && !previousResultCleared;
   const isDemoResult = resultVisible && tryon.fileName === "Bundled demo person";
   const insufficientData = resultVisible && (!tryon.fit || tryon.fit.confidence === "insufficient_data");
@@ -132,6 +148,7 @@ export function Act3FittingSpace({
   };
 
   const clearPreviousFlow = () => {
+    if (submissionUnknown) return;
     if (tryon.status === "done" && tryon.resultUrl) setPreviousResultCleared(true);
     if (tryon.status !== "idle") onResetTryon?.();
     setLocalError(null);
@@ -173,7 +190,7 @@ export function Act3FittingSpace({
           <button
             type="button"
             className="concierge-trigger demo-tryon-trigger"
-            disabled={busy || !onStartDemoTryon}
+            disabled={locked || !onStartDemoTryon}
             onClick={() => {
               clearPreviousFlow();
               setPreviousResultCleared(false);
@@ -189,7 +206,7 @@ export function Act3FittingSpace({
           </button>
           <p className="demo-tryon-label">Demo try-on — uses a bundled demo person with pre-granted consent</p>
 
-          <fieldset disabled={busy} style={{ border: 0, padding: 0, margin: "0 0 1.25rem" }}>
+          <fieldset disabled={locked} style={{ border: 0, padding: 0, margin: "0 0 1.25rem" }}>
             <legend className="privacy-line">CHOOSE YOUR GARMENT</legend>
             {garmentsLoading ? <p role="status">LOADING THE GARMENT CATALOGUE…</p> : null}
             {garmentsError ? <p role="alert">The garment catalogue is unavailable. Please reload and try again.</p> : null}
@@ -218,7 +235,7 @@ export function Act3FittingSpace({
           </fieldset>
 
           {selectedGarment ? (
-            <fieldset disabled={busy} style={{ border: 0, padding: 0, margin: "0 0 1.25rem" }}>
+            <fieldset disabled={locked} style={{ border: 0, padding: 0, margin: "0 0 1.25rem" }}>
               <legend className="privacy-line">SELECT YOUR SIZE</legend>
               <div style={{ display: "flex", flexWrap: "wrap", gap: "0.45rem" }}>
                 {selectedGarment.sizes.map((size) => (
@@ -244,11 +261,11 @@ export function Act3FittingSpace({
             </fieldset>
           ) : null}
 
-          <label className={`upload-button${busy ? " is-busy" : ""}`} data-cursor-label="ADD YOUR PHOTO" data-magnetic>
+          <label className={`upload-button${locked ? " is-busy" : ""}`} data-cursor-label="ADD YOUR PHOTO" data-magnetic>
             <input
               type="file"
               accept="image/*"
-              disabled={busy}
+              disabled={locked}
               onChange={(event) => {
                 const file = event.currentTarget.files?.[0];
                 if (file) {
@@ -274,7 +291,7 @@ export function Act3FittingSpace({
             <input
               type="checkbox"
               checked={consent}
-              disabled={busy}
+              disabled={locked}
               onChange={(event) => {
                 clearPreviousFlow();
                 setConsent(event.currentTarget.checked);
@@ -294,9 +311,33 @@ export function Act3FittingSpace({
               <span>
                 {tryon.status === "uploading" ? "PREPARING YOUR SECURE SESSION" : null}
                 {tryon.status === "processing" ? "YOUR DIGITAL FIT IS BEING CREATED" : null}
+                {tryon.status === "submission_unknown" ? (
+                  tryon.lastErrorCode === "PROVIDER_PERSISTENCE_FAILED"
+                    ? "The provider accepted this fitting, but saving its status failed. Do not submit a new fitting."
+                    : tryon.lastErrorCode === "PROVIDER_SUBMISSION_ATTEMPTS_EXHAUSTED"
+                      ? "Submission attempts were exhausted without confirmation. Do not submit a new fitting — reconcile with Clothsy before retrying."
+                      : ERROR_COPY.submission_unknown
+                ) : null}
                 {tryon.status === "done" ? "YOUR FITTING PREVIEW IS READY" : null}
                 {tryon.status === "error" ? ERROR_COPY[tryon.errorCode ?? "general"] : null}
               </span>
+              {submissionUnknown && tryon.lastErrorCode ? (
+                <small>Reference code: {tryon.lastErrorCode}</small>
+              ) : null}
+              {submissionUnknown && (canCheckStatus || canRetrySameKey) ? (
+                <div className="tryon-status__actions">
+                  {canCheckStatus ? (
+                    <button type="button" onClick={() => { void onCheckStatus?.(); }}>
+                      CHECK STATUS ↻
+                    </button>
+                  ) : null}
+                  {canRetrySameKey ? (
+                    <button type="button" onClick={() => { void onRetrySameKey?.(); }}>
+                      RETRY SAME KEY ↻
+                    </button>
+                  ) : null}
+                </div>
+              ) : null}
               {tryon.status === "error" && (onRetry || onNewAttempt) ? (
                 <button
                   type="button"
@@ -367,7 +408,7 @@ export function Act3FittingSpace({
           ) : null}
           <div className="studio-frame-foot">
             <span>{isDemoResult ? "BUNDLED DEMO PERSON" : (selectedFile?.name || tryon.fileName || "NO IMAGE SELECTED")}</span>
-            <span>{isDemoResult ? "DEMO PREVIEW READY" : (hasPhoto ? (busy ? "CREATING YOUR FIT" : "PREVIEW READY") : "WAITING FOR YOU")}</span>
+            <span>{isDemoResult ? "DEMO PREVIEW READY" : (submissionUnknown ? "AWAITING CONFIRMATION" : (hasPhoto ? (busy ? "CREATING YOUR FIT" : "PREVIEW READY") : "WAITING FOR YOU"))}</span>
           </div>
         </div>
       </div>

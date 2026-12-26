@@ -26,7 +26,7 @@ Keep `USE_MOCK_CLOTHSY=true` until every gate below is complete. The live key al
 
 5. **Provision the two catalogue images.** Run `python scripts/provision_garment_images.py` using the production key and production API origin. This operation uploads only the two approved catalogue garment images; it does not create a try-on or consume a try-on credit. Persist the provider's exact `expiresAt` response. Verify both garment rows have non-null provider IDs, 64-character hashes, upload timestamps, and unexpired provider expiry timestamps, plus matching cache entries. Stop if either row is incomplete or has less than five minutes of validity.
 
-6. **Configure production Render while still in mock mode.** On the production `digital-fitting-room-api` service only, set `CLOTHSY_BASE_URL=https://api.clothsyai.fabricvton.com/api/v1` and the verified production `CLOTHSY_API_KEY` as a secret. Confirm `USE_MOCK_CLOTHSY=true`, deploy, and verify `/health` and `/ready` again. Do not set `VITE_CONCIERGE_LIVE`, enable Groq, or change any frontend feature flags.
+6. **Configure production Render while still in mock mode.** On the production `digital-fitting-room-api` service only, set `CLOTHSY_BASE_URL=https://api.clothsyai.fabricvton.com/api/v1`, the verified production `CLOTHSY_API_KEY` as a secret, and optionally `PROVIDER_MAX_SUBMISSION_ATTEMPTS=3` (default `3`, capping durable `POST /tryons` submission attempts per idempotency key). Confirm `USE_MOCK_CLOTHSY=true`, deploy, and verify `/health` and `/ready` again. Do not set `VITE_CONCIERGE_LIVE`, enable Groq, or change any frontend feature flags.
 
 7. **Flip the production service to real mode.** After steps 1–6 pass, set `USE_MOCK_CLOTHSY=false` on the production main-tracking Render service only and deploy. Verify health and readiness before sending a try-on request. Do not modify develop, preview, or Kimi's isolated worktrees.
 
@@ -35,6 +35,20 @@ Keep `USE_MOCK_CLOTHSY=true` until every gate below is complete. The live key al
 9. **Rollback immediately if the live smoke fails.** Set `USE_MOCK_CLOTHSY=true` on the production service and redeploy. Verify `/health`, `/ready`, and one mock flow. Preserve redacted diagnostics; never retain Authorization headers, API keys, or personal image data in logs.
 
 10. **Post-success cleanup only.** After a successful live smoke and rollback window, remove the legacy `CLOTHSY_MOCK` variable from the production service if the deployed code no longer reads it. Update the backend architecture and release notes with the deployed commit, activation date, migration number, provider image provisioning, and smoke-test evidence. Do not describe real mode as active before the successful production smoke.
+
+## Submission-unknown recovery and diagnostics
+
+- `submission_unknown` (`provider_submission_state='unknown'`, `provider_job_confirmed=false`) means Clothsy may have accepted `POST /tryons`, so the backend refuses to report a false `failed` status. Error codes include:
+  - `PROVIDER_OUTCOME_UNKNOWN` — timeout or transient network/5xx error during submission.
+  - `PROVIDER_BAD_RESPONSE` — malformed JSON, HTML error page, or missing `tryon_id` on submission response.
+  - `PROVIDER_PERSISTENCE_FAILED` — Clothsy returned a job ID (or unknown outcome occurred), but saving state to PostgreSQL failed.
+  - `PROVIDER_SUBMISSION_ATTEMPTS_EXHAUSTED` — durable attempts reached `PROVIDER_MAX_SUBMISSION_ATTEMPTS` without confirmation.
+- **Never create a new try-on with a fresh `Idempotency-Key` for an unconfirmed attempt.** Doing so risks duplicate job creation and double billing.
+- **Recovery sequence:**
+  1. Call `GET /tryons/{tryon_id}` (**Check status** in the UI) first. Polling skips Clothsy while `provider_submission_state='unknown'` and no `provider_tryon_id` exists, and resumes normally once a provider job ID is persisted.
+  2. If still `submission_unknown` and attempts remain below `PROVIDER_MAX_SUBMISSION_ATTEMPTS`, replay `POST /tryons` with the **exact same `session_id` and `Idempotency-Key`** (**Retry same key** in the UI). Clothsy guarantees same-key replay returns the original job.
+  3. On `PROVIDER_PERSISTENCE_FAILED` or `PROVIDER_SUBMISSION_ATTEMPTS_EXHAUSTED`, reconcile in the Clothsy dashboard using redacted backend log fields before issuing any new key.
+- **Safe structured log fields:** `ClothsyClient` and routes emit redacted diagnostics (`provider_operation`, `provider_status_code`, `provider_code`, `provider_message`, `provider_request_id`, `retry_after_seconds`, `retry_after_raw`, `provider_attempt`, `correlation_id`, `provider_content_type`, `provider_response_kind`, `idempotency_key_supplied`, `tryon_id`). Authorization headers, API keys, bearer tokens, emails, base64 image URIs, long opaque tokens, and raw upstream HTML bodies are scrubbed before logging.
 
 ## Safety gates
 

@@ -1,7 +1,8 @@
 from __future__ import annotations
 
 import base64
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
+from email.utils import format_datetime
 from pathlib import Path
 
 import httpx
@@ -10,6 +11,8 @@ import pytest
 from app.clothsy import (
     ClothsyClient,
     ProviderMalformedResponse,
+    ProviderRateLimited,
+    ProviderRejected,
     ProviderTimeout,
     ProviderUnavailable,
 )
@@ -353,3 +356,175 @@ async def test_image_upload_parses_provider_image_id():
     assert image_id == "provider-image-1"
     assert expires_at.tzinfo is not None
     assert expires_at > datetime.now(timezone.utc)
+
+
+@pytest.mark.asyncio
+async def test_diagnostics_redact_secrets_images_emails_and_html():
+    api_key = "clothsy_live_supersecret_value_12345"
+    opaque_token = "A" * 52
+
+    def handler(_request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            400,
+            headers={"x-request-id": f"req-123-{api_key}"},
+            json={
+                "error": {
+                    "code": "INVALID_INPUT",
+                    "message": (
+                        f"Bearer secret-tok api_key=abc123 key={api_key} "
+                        f"data:image/png;base64,iVBORw0KGgoAAAANSUhEUg== "
+                        f"user@example.com {opaque_token}"
+                    ),
+                }
+            },
+        )
+
+    client = ClothsyClient(
+        api_key,
+        "https://clothsy.invalid/api/v1",
+        transport=httpx.MockTransport(handler),
+        sleep=_no_sleep,
+        random_fn=lambda: 0.0,
+    )
+    try:
+        with pytest.raises(ProviderRejected) as exc_info:
+            await client.create_tryon(
+                "person-img-1",
+                "garment-img-1",
+                "The Everyday Tee",
+                consent=True,
+                idempotency_key="redact-diagnostics-key-1",
+                correlation_id="corr-uuid-123",
+            )
+    finally:
+        await client.aclose()
+
+    diag = exc_info.value.diagnostics
+    assert diag is not None
+    extra = diag.to_log_extra()
+    serialized = repr(extra)
+    assert api_key not in serialized
+    assert "secret-tok" not in serialized
+    assert "abc123" not in serialized
+    assert "iVBORw0KGgo" not in serialized
+    assert "user@example.com" not in serialized
+    assert opaque_token not in serialized
+    assert extra["provider_operation"] == "create_tryon"
+    assert extra["provider_status_code"] == 400
+    assert extra["provider_code"] == "INVALID_INPUT"
+    assert extra["correlation_id"] == "corr-uuid-123"
+    assert extra["idempotency_key_supplied"] is True
+    assert extra["provider_response_kind"] == "json"
+    assert "[REDACTED]" in extra["provider_request_id"]
+    assert "[REDACTED]" in extra["provider_message"]
+
+
+@pytest.mark.asyncio
+async def test_retry_after_http_date_is_parsed_for_rate_limit():
+    future_date = format_datetime(datetime.now(timezone.utc) + timedelta(seconds=12), usegmt=True)
+
+    def handler(_request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            429,
+            headers={
+                "Retry-After": future_date,
+                "x-request-id": "req-rate-limit-429",
+            },
+            json={"message": "Slow down"},
+        )
+
+    client = make_client(handler, max_attempts=1)
+    try:
+        with pytest.raises(ProviderRateLimited) as exc_info:
+            await client.get_tryon("job-429", correlation_id="corr-429")
+    finally:
+        await client.aclose()
+
+    exc = exc_info.value
+    assert exc.retry_after is not None
+    assert 0.0 < exc.retry_after <= 30.0
+    assert exc.diagnostics is not None
+    assert exc.diagnostics.retry_after == exc.retry_after
+    assert exc.diagnostics.retry_after_raw == future_date
+    assert exc.diagnostics.request_id == "req-rate-limit-429"
+    assert exc.diagnostics.correlation_id == "corr-429"
+
+
+@pytest.mark.asyncio
+async def test_x_request_id_and_html_body_are_captured_safely():
+    html_body = "<!DOCTYPE html><html><body>502 Bad Gateway SECRET_TOKEN_XYZ</body></html>"
+
+    def handler(_request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            502,
+            headers={"content-type": "text/html; charset=utf-8", "x-request-id": "req-html-502"},
+            text=html_body,
+        )
+
+    client = make_client(handler, max_attempts=1)
+    try:
+        with pytest.raises(ProviderUnavailable) as exc_info:
+            await client.get_tryon("job-html", correlation_id="corr-html-1")
+    finally:
+        await client.aclose()
+
+    diag = exc_info.value.diagnostics
+    assert diag is not None
+    assert diag.request_id == "req-html-502"
+    assert diag.content_type == "text/html"
+    assert diag.response_kind == "html"
+    assert diag.provider_message == "Upstream returned an HTML response"
+    assert "SECRET_TOKEN_XYZ" not in repr(diag.to_log_extra())
+
+
+@pytest.mark.asyncio
+async def test_malformed_json_and_missing_id_diagnostics_are_recorded():
+    def bad_json_handler(_request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            200,
+            headers={"content-type": "application/json; charset=utf-8", "x-request-id": "req-bad"},
+            text="{not-valid-json",
+        )
+
+    client = make_client(bad_json_handler)
+    try:
+        with pytest.raises(ProviderMalformedResponse) as exc_info:
+            await client.get_tryon("job-bad-json", correlation_id="corr-bad-json")
+    finally:
+        await client.aclose()
+
+    diag = exc_info.value.diagnostics
+    assert diag is not None
+    assert diag.status_code == 200
+    assert diag.request_id == "req-bad"
+    assert diag.content_type == "application/json"
+    assert diag.response_kind == "malformed_json"
+    assert diag.correlation_id == "corr-bad-json"
+
+    def missing_id_handler(_request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            202,
+            headers={"content-type": "application/json", "x-request-id": "req-missing-id"},
+            json={"status": "pending"},
+        )
+
+    client2 = make_client(missing_id_handler)
+    try:
+        with pytest.raises(ProviderMalformedResponse) as exc_info2:
+            await client2.create_tryon(
+                "person-1",
+                "garment-1",
+                "The Everyday Tee",
+                consent=True,
+                idempotency_key="missing-id-diag-key",
+                correlation_id="corr-missing-id",
+            )
+    finally:
+        await client2.aclose()
+
+    diag2 = exc_info2.value.diagnostics
+    assert diag2 is not None
+    assert diag2.request_id == "req-missing-id"
+    assert diag2.correlation_id == "corr-missing-id"
+    assert diag2.idempotency_key_supplied is True
+    assert diag2.response_kind == "json"
