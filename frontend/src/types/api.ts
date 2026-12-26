@@ -33,10 +33,15 @@ export interface TryonCreateRequest {
   idempotency_key: string;
 }
 
+export type ProviderSubmissionState = "pending" | "submitting" | "submitted" | "unknown" | "failed";
+
 export interface TryonCreateResponse {
   tryon_id: string;
-  provider_status: string;
+  provider_status: TryonStatus;
   status_url: string;
+  provider_submission_state?: ProviderSubmissionState | null;
+  provider_job_confirmed?: boolean | null;
+  last_error_code?: string | null;
 }
 
 export interface DemoTryonResponse {
@@ -44,7 +49,29 @@ export interface DemoTryonResponse {
   tryon_id: string;
 }
 
-export type TryonStatus = "queued" | "processing" | "completed" | "done" | "error" | "timeout" | "failed" | "expired" | "timed_out";
+export type TryonStatus =
+  | "queued"
+  | "processing"
+  | "completed"
+  | "done"
+  | "error"
+  | "timeout"
+  | "failed"
+  | "expired"
+  | "timed_out"
+  | "submission_unknown";
+
+export type TryonStage =
+  | "idle"
+  | "uploading_person"
+  | "preparing_submission"
+  | "submitting_provider"
+  | "submission_unknown"
+  | "provider_confirmed"
+  | "processing"
+  | "completed"
+  | "failed"
+  | "timed_out";
 
 export interface FitZone {
   label?: string;
@@ -78,14 +105,23 @@ export interface TryonStatusResponse extends TimingPayload {
   fit?: FitPayload | null;
   created_at: string;
   completed_at?: string | null;
+  provider_submission_state?: ProviderSubmissionState | null;
+  provider_job_confirmed?: boolean | null;
+  last_error_code?: string | null;
 }
 
-export type ApiErrorCode = "validation" | "provider_busy" | "timeout" | "general";
+export type ApiErrorCode =
+  | "validation"
+  | "provider_busy"
+  | "timeout"
+  | "submission_unknown"
+  | "general";
 
 export interface ApiError {
   error: string;
   code: ApiErrorCode | string;
   status?: number;
+  backendCode?: string;
 }
 
 /** @deprecated Legacy POST /session request retained during the B1 migration. */

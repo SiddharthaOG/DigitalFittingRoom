@@ -1,11 +1,26 @@
 import { useEffect, useRef, useState } from "react";
 import { createDemoTryon, createSession, createTryon, fetchGarments, getTryon } from "../lib/api";
-import type { ApiError, ApiErrorCode, FitPayload, Garment, TimingPayload, TryonStatus } from "../types/api";
+import type {
+  ApiError,
+  ApiErrorCode,
+  FitPayload,
+  Garment,
+  ProviderSubmissionState,
+  TimingPayload,
+  TryonStage,
+  TryonStatus,
+} from "../types/api";
 
 const POLL_INTERVAL_MS = 2_500;
 const POLL_TIMEOUT_MS = 180_000;
 
-export type TryonFlowStatus = "idle" | "uploading" | "processing" | "done" | "error";
+export type TryonFlowStatus =
+  | "idle"
+  | "uploading"
+  | "processing"
+  | "submission_unknown"
+  | "done"
+  | "error";
 
 export interface StartTryonInput {
   imageBase64: string;
@@ -18,11 +33,13 @@ export interface StartTryonInput {
 interface TryonAttempt extends StartTryonInput {
   idempotencyKey: string;
   sessionId: string | null;
-  autoRetried: boolean;
+  tryonId: string | null;
+  submissionSent: boolean;
 }
 
 export interface TryonFlowState {
   status: TryonFlowStatus;
+  stage: TryonStage;
   fileName: string | null;
   resultUrl: string | null;
   /** @deprecated Read fit.overall_score instead. */
@@ -34,10 +51,15 @@ export interface TryonFlowState {
   selectedSize: string | null;
   error: string | null;
   errorCode: ApiErrorCode | "demo_unavailable" | null;
+  providerSubmissionState: ProviderSubmissionState | null;
+  providerJobConfirmed: boolean | null;
+  lastErrorCode: string | null;
+  idempotencyKey: string | null;
 }
 
 const INITIAL_STATE: TryonFlowState = {
   status: "idle",
+  stage: "idle",
   fileName: null,
   resultUrl: null,
   fitScore: null,
@@ -48,6 +70,10 @@ const INITIAL_STATE: TryonFlowState = {
   selectedSize: null,
   error: null,
   errorCode: null,
+  providerSubmissionState: null,
+  providerJobConfirmed: null,
+  lastErrorCode: null,
+  idempotencyKey: null,
 };
 
 function isApiError(error: unknown): error is ApiError {
@@ -62,24 +88,60 @@ function isTimedOutStatus(status: TryonStatus): boolean {
   return status === "timed_out" || status === "timeout";
 }
 
-function normalizeError(error: unknown): Pick<TryonFlowState, "error" | "errorCode"> {
+function isUnknownSubmissionStatus(
+  status: string,
+  submissionState?: ProviderSubmissionState | null,
+  jobConfirmed?: boolean | null,
+): boolean {
+  return status === "submission_unknown" || (submissionState === "unknown" && jobConfirmed !== true);
+}
+
+function normalizeError(error: unknown): Pick<TryonFlowState, "error" | "errorCode" | "lastErrorCode"> {
   if (isApiError(error)) {
-    const code: ApiErrorCode = ["validation", "provider_busy", "timeout", "general"].includes(error.code)
+    const allowed: ApiErrorCode[] = ["validation", "provider_busy", "timeout", "submission_unknown", "general"];
+    const code: ApiErrorCode = allowed.includes(error.code as ApiErrorCode)
       ? error.code as ApiErrorCode
       : "general";
-    return { error: error.error, errorCode: code };
+    return {
+      error: error.error,
+      errorCode: code,
+      lastErrorCode: error.backendCode ?? null,
+    };
   }
   return {
     error: error instanceof Error ? error.message : "The fitting request could not be completed.",
     errorCode: "general",
+    lastErrorCode: null,
   };
 }
 
-function canAutoRetry(error: unknown, attempt: TryonAttempt): boolean {
-  if (attempt.autoRetried || !attempt.sessionId || !isApiError(error)) return false;
-  if (error.code === "timeout") return true;
-  if (error.code !== "general") return false;
-  return error.status === undefined || error.status >= 500;
+function isUncertainSubmissionError(error: unknown): boolean {
+  if (!isApiError(error)) return true;
+  if (error.code === "submission_unknown" || error.code === "timeout") return true;
+  if (error.backendCode === "PROVIDER_PERSISTENCE_FAILED" || error.backendCode === "PROVIDER_OUTCOME_UNKNOWN") {
+    return true;
+  }
+  if (error.code === "validation" || error.code === "provider_busy") return false;
+  if (error.status !== undefined && error.status < 500) return false;
+  return true;
+}
+
+function extractTiming(result: {
+  upload_ms?: number | null;
+  tryon_ms?: number | null;
+  poll_total_ms?: number | null;
+  end_to_end_ms?: number | null;
+}): TimingPayload | null {
+  return [result.upload_ms, result.tryon_ms, result.poll_total_ms, result.end_to_end_ms].some(
+    (value) => typeof value === "number",
+  )
+    ? {
+        upload_ms: result.upload_ms,
+        tryon_ms: result.tryon_ms,
+        poll_total_ms: result.poll_total_ms,
+        end_to_end_ms: result.end_to_end_ms,
+      }
+    : null;
 }
 
 export function useTryon(onReveal?: () => void): ReturnType<typeof useTryonImplementation>;
@@ -134,7 +196,134 @@ function useTryonImplementation(onReveal?: () => void) {
     clearPollTimers();
   }, []);
 
-  const executeAttempt = async (attempt: TryonAttempt, autoRetry = false) => {
+  const beginPolling = (
+    operation: number,
+    controller: AbortController,
+    tryonId: string,
+    meta: {
+      fileName: string | null;
+      selectedSize: string;
+      sessionId: string;
+      idempotencyKey: string | null;
+    },
+  ) => {
+    pollTimeoutRef.current = window.setTimeout(() => {
+      if (operationRef.current !== operation) return;
+      clearPollTimers();
+      controller.abort();
+      operationRef.current += 1;
+      // Never auto-retry on poll timeout — the provider job may still be running.
+      setState((current) => ({
+        ...current,
+        status: "error",
+        stage: "timed_out",
+        error: "The fitting service took too long to respond.",
+        errorCode: "timeout",
+      }));
+    }, POLL_TIMEOUT_MS);
+
+    const poll = async () => {
+      if (operationRef.current !== operation) return;
+      try {
+        const result = await getTryon(tryonId, controller.signal);
+        if (operationRef.current !== operation) return;
+
+        if (isUnknownSubmissionStatus(result.status, result.provider_submission_state, result.provider_job_confirmed)) {
+          clearPollTimers();
+          setState((current) => ({
+            ...current,
+            status: "submission_unknown",
+            stage: "submission_unknown",
+            providerSubmissionState: result.provider_submission_state ?? "unknown",
+            providerJobConfirmed: false,
+            lastErrorCode: result.last_error_code ?? current.lastErrorCode ?? "PROVIDER_OUTCOME_UNKNOWN",
+            error: "The fitting submission could not be confirmed yet. Do not submit a new fitting until its status is resolved.",
+            errorCode: "submission_unknown",
+          }));
+          return;
+        }
+
+        if (isCompletedStatus(result.status)) {
+          clearPollTimers();
+          setState({
+            status: "done",
+            stage: "completed",
+            fileName: meta.fileName,
+            resultUrl: result.result_url ?? null,
+            fitScore: result.fit?.overall_score ?? null,
+            fit: result.fit ?? null,
+            timing: extractTiming(result),
+            sessionId: meta.sessionId,
+            tryonId,
+            selectedSize: meta.selectedSize,
+            error: null,
+            errorCode: null,
+            providerSubmissionState: result.provider_submission_state ?? "submitted",
+            providerJobConfirmed: result.provider_job_confirmed ?? true,
+            lastErrorCode: null,
+            idempotencyKey: meta.idempotencyKey,
+          });
+          onRevealRef.current?.();
+          return;
+        }
+        if (isTimedOutStatus(result.status)) {
+          clearPollTimers();
+          setState((current) => ({
+            ...current,
+            status: "error",
+            stage: "timed_out",
+            providerSubmissionState: result.provider_submission_state ?? current.providerSubmissionState,
+            providerJobConfirmed: result.provider_job_confirmed ?? current.providerJobConfirmed,
+            lastErrorCode: result.last_error_code ?? null,
+            error: "The fitting service took too long to respond.",
+            errorCode: "timeout",
+          }));
+          return;
+        }
+        if (["error", "failed", "expired"].includes(result.status)) {
+          clearPollTimers();
+          setState((current) => ({
+            ...current,
+            status: "error",
+            stage: "failed",
+            providerSubmissionState: result.provider_submission_state ?? "failed",
+            providerJobConfirmed: result.provider_job_confirmed ?? current.providerJobConfirmed,
+            lastErrorCode: result.last_error_code ?? null,
+            error: result.status === "expired"
+              ? "The fitting session expired before completion."
+              : "The fitting service could not create this look.",
+            errorCode: result.status === "expired" ? "validation" : "general",
+          }));
+          return;
+        }
+
+        setState((current) => ({
+          ...current,
+          status: "processing",
+          stage: "processing",
+          providerSubmissionState: result.provider_submission_state ?? current.providerSubmissionState,
+          providerJobConfirmed: result.provider_job_confirmed ?? current.providerJobConfirmed,
+          lastErrorCode: result.last_error_code ?? null,
+        }));
+        pollTimerRef.current = window.setTimeout(poll, POLL_INTERVAL_MS);
+      } catch (error) {
+        if (operationRef.current !== operation || controller.signal.aborted) return;
+        clearPollTimers();
+        const normalized = normalizeError(error);
+        // Never auto-resubmit POST /tryons after a poll failure.
+        setState((current) => ({
+          ...current,
+          status: "error",
+          stage: normalized.errorCode === "timeout" ? "timed_out" : "failed",
+          ...normalized,
+        }));
+      }
+    };
+
+    pollTimerRef.current = window.setTimeout(poll, POLL_INTERVAL_MS);
+  };
+
+  const executeAttempt = async (attempt: TryonAttempt, reuseExistingSession = false) => {
     const operation = operationRef.current + 1;
     operationRef.current = operation;
     clearPollTimers();
@@ -145,14 +334,17 @@ function useTryonImplementation(onReveal?: () => void) {
     setState({
       ...INITIAL_STATE,
       status: "uploading",
+      stage: reuseExistingSession ? "preparing_submission" : "uploading_person",
       fileName: attempt.fileName ?? null,
       selectedSize: attempt.selectedSize,
-      sessionId: autoRetry ? attempt.sessionId : null,
+      sessionId: reuseExistingSession ? attempt.sessionId : null,
+      tryonId: reuseExistingSession ? attempt.tryonId : null,
+      idempotencyKey: attempt.idempotencyKey,
     });
 
     try {
       let sessionId = attempt.sessionId;
-      if (!autoRetry) {
+      if (!reuseExistingSession || !sessionId) {
         const session = await createSession({
           person_image_base64: attempt.imageBase64,
           consent: true,
@@ -160,10 +352,12 @@ function useTryonImplementation(onReveal?: () => void) {
         if (operationRef.current !== operation) return;
         sessionId = session.session_id;
         attempt.sessionId = sessionId;
-        setState((current) => ({ ...current, sessionId }));
+        setState((current) => ({ ...current, stage: "preparing_submission", sessionId }));
       }
       if (!sessionId) throw { error: "The fitting session is unavailable.", code: "validation" } satisfies ApiError;
 
+      setState((current) => ({ ...current, stage: "submitting_provider", sessionId }));
+      attempt.submissionSent = true;
       const tryon = await createTryon({
         session_id: sessionId,
         garment_id: attempt.garment.garment_id,
@@ -172,101 +366,82 @@ function useTryonImplementation(onReveal?: () => void) {
         idempotency_key: attempt.idempotencyKey,
       }, controller.signal);
       if (operationRef.current !== operation) return;
-      setState((current) => ({ ...current, status: "processing", tryonId: tryon.tryon_id }));
+      attempt.tryonId = tryon.tryon_id;
 
-      pollTimeoutRef.current = window.setTimeout(() => {
-        if (operationRef.current !== operation) return;
+      if (isUnknownSubmissionStatus(tryon.provider_status, tryon.provider_submission_state, tryon.provider_job_confirmed)) {
         clearPollTimers();
-        controller.abort();
-        const timeoutError = { error: "The fitting service took too long to respond.", code: "timeout" } satisfies ApiError;
-        if (canAutoRetry(timeoutError, attempt)) {
-          attempt.autoRetried = true;
-          void executeAttempt(attempt, true);
-          return;
-        }
-        operationRef.current += 1;
-        setState((current) => ({ ...current, status: "error", ...normalizeError(timeoutError) }));
-      }, POLL_TIMEOUT_MS);
+        setState((current) => ({
+          ...current,
+          status: "submission_unknown",
+          stage: "submission_unknown",
+          tryonId: tryon.tryon_id,
+          providerSubmissionState: tryon.provider_submission_state ?? "unknown",
+          providerJobConfirmed: false,
+          lastErrorCode: tryon.last_error_code ?? "PROVIDER_OUTCOME_UNKNOWN",
+          error: "The fitting submission could not be confirmed yet. Do not submit a new fitting until its status is checked.",
+          errorCode: "submission_unknown",
+        }));
+        return;
+      }
 
-      const poll = async () => {
-        if (operationRef.current !== operation) return;
-        try {
-          const result = await getTryon(tryon.tryon_id, controller.signal);
-          if (operationRef.current !== operation) return;
+      const confirmed = tryon.provider_job_confirmed === true || tryon.provider_status === "processing";
+      setState((current) => ({
+        ...current,
+        status: "processing",
+        stage: confirmed ? "provider_confirmed" : "processing",
+        tryonId: tryon.tryon_id,
+        providerSubmissionState: tryon.provider_submission_state ?? null,
+        providerJobConfirmed: tryon.provider_job_confirmed ?? null,
+        lastErrorCode: tryon.last_error_code ?? null,
+      }));
 
-          if (isCompletedStatus(result.status)) {
-            clearPollTimers();
-            setState({
-              status: "done",
-              fileName: attempt.fileName ?? null,
-              resultUrl: result.result_url ?? null,
-              fitScore: result.fit?.overall_score ?? null,
-              fit: result.fit ?? null,
-              timing: [result.upload_ms, result.tryon_ms, result.poll_total_ms, result.end_to_end_ms].some((value) => typeof value === "number")
-                ? {
-                    upload_ms: result.upload_ms,
-                    tryon_ms: result.tryon_ms,
-                    poll_total_ms: result.poll_total_ms,
-                    end_to_end_ms: result.end_to_end_ms,
-                  }
-                : null,
-              sessionId,
-              tryonId: tryon.tryon_id,
-              selectedSize: attempt.selectedSize,
-              error: null,
-              errorCode: null,
-            });
-            onRevealRef.current?.();
-            return;
-          }
-          if (isTimedOutStatus(result.status)) {
-            throw { error: "The fitting service took too long to respond.", code: "timeout" } satisfies ApiError;
-          }
-          if (["error", "failed", "expired"].includes(result.status)) {
-            clearPollTimers();
-            setState((current) => ({
-              ...current,
-              status: "error",
-              error: result.status === "expired" ? "The fitting session expired before completion." : "The fitting service could not create this look.",
-              errorCode: result.status === "expired" ? "validation" : "general",
-            }));
-            return;
-          }
-
-          setState((current) => ({ ...current, status: "processing" }));
-          pollTimerRef.current = window.setTimeout(poll, POLL_INTERVAL_MS);
-        } catch (error) {
-          if (operationRef.current !== operation || controller.signal.aborted) return;
-          clearPollTimers();
-          if (canAutoRetry(error, attempt)) {
-            attempt.autoRetried = true;
-            await executeAttempt(attempt, true);
-            return;
-          }
-          setState((current) => ({ ...current, status: "error", ...normalizeError(error) }));
-        }
-      };
-
-      pollTimerRef.current = window.setTimeout(poll, POLL_INTERVAL_MS);
+      beginPolling(operation, controller, tryon.tryon_id, {
+        fileName: attempt.fileName ?? null,
+        selectedSize: attempt.selectedSize,
+        sessionId,
+        idempotencyKey: attempt.idempotencyKey,
+      });
     } catch (error) {
       if (operationRef.current !== operation || controller.signal.aborted) return;
       clearPollTimers();
-      if (canAutoRetry(error, attempt)) {
-        attempt.autoRetried = true;
-        await executeAttempt(attempt, true);
+      const normalized = normalizeError(error);
+      // Do not automatically resubmit POST /tryons when outcome may be uncertain.
+      if (attempt.submissionSent && isUncertainSubmissionError(error)) {
+        setState((current) => ({
+          ...current,
+          status: "submission_unknown",
+          stage: "submission_unknown",
+          providerSubmissionState: "unknown",
+          providerJobConfirmed: false,
+          lastErrorCode: normalized.lastErrorCode ?? "PROVIDER_OUTCOME_UNKNOWN",
+          error: normalized.lastErrorCode === "PROVIDER_PERSISTENCE_FAILED"
+            ? "The provider accepted this fitting, but saving its status failed. Do not submit a new fitting."
+            : "The fitting submission outcome could not be confirmed. Check status or retry with the same key instead of creating a duplicate.",
+          errorCode: "submission_unknown",
+        }));
         return;
       }
-      setState((current) => ({ ...current, status: "error", ...normalizeError(error) }));
+      setState((current) => ({
+        ...current,
+        status: "error",
+        stage: normalized.errorCode === "timeout" ? "timed_out" : "failed",
+        ...normalized,
+      }));
     }
   };
 
   const startTryon = async (input: StartTryonInput | File) => {
     if (!(input instanceof File) && input.consent === true && input.garment?.garment_id) {
       lastModeRef.current = "manual";
-      lastAttemptRef.current = null;
-      const attempt = { ...input, idempotencyKey: crypto.randomUUID(), sessionId: null, autoRetried: false };
+      const attempt: TryonAttempt = {
+        ...input,
+        idempotencyKey: crypto.randomUUID(),
+        sessionId: null,
+        tryonId: null,
+        submissionSent: false,
+      };
       lastAttemptRef.current = attempt;
-      await executeAttempt(attempt);
+      await executeAttempt(attempt, false);
       return;
     }
 
@@ -275,7 +450,10 @@ function useTryonImplementation(onReveal?: () => void) {
     setState({
       ...INITIAL_STATE,
       status: "error",
-      error: input instanceof File ? "Consent and a garment are required before starting a try-on." : "Choose a garment and consent before starting a try-on.",
+      stage: "failed",
+      error: input instanceof File
+        ? "Consent and a garment are required before starting a try-on."
+        : "Choose a garment and consent before starting a try-on.",
       errorCode: "validation",
     });
   };
@@ -295,6 +473,7 @@ function useTryonImplementation(onReveal?: () => void) {
     setState({
       ...INITIAL_STATE,
       status: "uploading",
+      stage: "submitting_provider",
       fileName,
       selectedSize,
     });
@@ -305,78 +484,17 @@ function useTryonImplementation(onReveal?: () => void) {
       setState((current) => ({
         ...current,
         status: "processing",
+        stage: "processing",
         sessionId: demo.session_id,
         tryonId: demo.tryon_id,
       }));
 
-      pollTimeoutRef.current = window.setTimeout(() => {
-        if (operationRef.current !== operation) return;
-        clearPollTimers();
-        controller.abort();
-        operationRef.current += 1;
-        setState((current) => ({
-          ...current,
-          status: "error",
-          error: "The fitting service took too long to respond.",
-          errorCode: "timeout",
-        }));
-      }, POLL_TIMEOUT_MS);
-
-      const poll = async () => {
-        if (operationRef.current !== operation) return;
-        try {
-          const result = await getTryon(demo.tryon_id, controller.signal);
-          if (operationRef.current !== operation) return;
-
-          if (isCompletedStatus(result.status)) {
-            clearPollTimers();
-            setState({
-              status: "done",
-              fileName,
-              resultUrl: result.result_url ?? null,
-              fitScore: result.fit?.overall_score ?? null,
-              fit: result.fit ?? null,
-              timing: [result.upload_ms, result.tryon_ms, result.poll_total_ms, result.end_to_end_ms].some((value) => typeof value === "number")
-                ? {
-                    upload_ms: result.upload_ms,
-                    tryon_ms: result.tryon_ms,
-                    poll_total_ms: result.poll_total_ms,
-                    end_to_end_ms: result.end_to_end_ms,
-                  }
-                : null,
-              sessionId: demo.session_id,
-              tryonId: demo.tryon_id,
-              selectedSize,
-              error: null,
-              errorCode: null,
-            });
-            onRevealRef.current?.();
-            return;
-          }
-          if (isTimedOutStatus(result.status)) {
-            throw { error: "The fitting service took too long to respond.", code: "timeout" } satisfies ApiError;
-          }
-          if (["error", "failed", "expired"].includes(result.status)) {
-            clearPollTimers();
-            setState((current) => ({
-              ...current,
-              status: "error",
-              error: result.status === "expired" ? "The fitting session expired before completion." : "The fitting service could not create this look.",
-              errorCode: result.status === "expired" ? "validation" : "general",
-            }));
-            return;
-          }
-
-          setState((current) => ({ ...current, status: "processing" }));
-          pollTimerRef.current = window.setTimeout(poll, POLL_INTERVAL_MS);
-        } catch (error) {
-          if (operationRef.current !== operation || controller.signal.aborted) return;
-          clearPollTimers();
-          setState((current) => ({ ...current, status: "error", ...normalizeError(error) }));
-        }
-      };
-
-      pollTimerRef.current = window.setTimeout(poll, POLL_INTERVAL_MS);
+      beginPolling(operation, controller, demo.tryon_id, {
+        fileName,
+        selectedSize,
+        sessionId: demo.session_id,
+        idempotencyKey: null,
+      });
     } catch (error) {
       if (operationRef.current !== operation || controller.signal.aborted) return;
       clearPollTimers();
@@ -384,13 +502,124 @@ function useTryonImplementation(onReveal?: () => void) {
         setState((current) => ({
           ...current,
           status: "error",
+          stage: "failed",
           error: "Demo unavailable — use manual upload",
           errorCode: "demo_unavailable",
         }));
         return;
       }
-      setState((current) => ({ ...current, status: "error", ...normalizeError(error) }));
+      const normalized = normalizeError(error);
+      setState((current) => ({
+        ...current,
+        status: "error",
+        stage: normalized.errorCode === "timeout" ? "timed_out" : "failed",
+        ...normalized,
+      }));
     }
+  };
+
+  /** Poll the existing try-on job status without submitting a new POST /tryons request. */
+  const checkTryonStatus = async () => {
+    const tryonId = state.tryonId ?? lastAttemptRef.current?.tryonId;
+    const sessionId = state.sessionId ?? lastAttemptRef.current?.sessionId;
+    if (!tryonId || !sessionId) return;
+    const operation = operationRef.current + 1;
+    operationRef.current = operation;
+    clearPollTimers();
+    abortRef.current?.abort();
+    const controller = new AbortController();
+    abortRef.current = controller;
+
+    try {
+      const result = await getTryon(tryonId, controller.signal);
+      if (operationRef.current !== operation) return;
+      if (isUnknownSubmissionStatus(result.status, result.provider_submission_state, result.provider_job_confirmed)) {
+        setState((current) => ({
+          ...current,
+          status: "submission_unknown",
+          stage: "submission_unknown",
+          providerSubmissionState: result.provider_submission_state ?? "unknown",
+          providerJobConfirmed: false,
+          lastErrorCode: result.last_error_code ?? current.lastErrorCode ?? "PROVIDER_OUTCOME_UNKNOWN",
+          error: "The fitting submission is still unconfirmed. Do not submit a new fitting yet.",
+          errorCode: "submission_unknown",
+        }));
+        return;
+      }
+      if (isCompletedStatus(result.status)) {
+        setState((current) => ({
+          ...current,
+          status: "done",
+          stage: "completed",
+          resultUrl: result.result_url ?? null,
+          fitScore: result.fit?.overall_score ?? null,
+          fit: result.fit ?? null,
+          timing: extractTiming(result),
+          providerSubmissionState: result.provider_submission_state ?? "submitted",
+          providerJobConfirmed: result.provider_job_confirmed ?? true,
+          lastErrorCode: null,
+          error: null,
+          errorCode: null,
+        }));
+        onRevealRef.current?.();
+        return;
+      }
+      if (isTimedOutStatus(result.status)) {
+        setState((current) => ({
+          ...current,
+          status: "error",
+          stage: "timed_out",
+          error: "The fitting service took too long to respond.",
+          errorCode: "timeout",
+        }));
+        return;
+      }
+      if (["error", "failed", "expired"].includes(result.status)) {
+        setState((current) => ({
+          ...current,
+          status: "error",
+          stage: "failed",
+          providerSubmissionState: result.provider_submission_state ?? "failed",
+          lastErrorCode: result.last_error_code ?? null,
+          error: "The fitting service could not create this look.",
+          errorCode: "general",
+        }));
+        return;
+      }
+      setState((current) => ({
+        ...current,
+        status: "processing",
+        stage: "processing",
+        providerSubmissionState: result.provider_submission_state ?? current.providerSubmissionState,
+        providerJobConfirmed: result.provider_job_confirmed ?? current.providerJobConfirmed,
+        lastErrorCode: result.last_error_code ?? null,
+        error: null,
+        errorCode: null,
+      }));
+      beginPolling(operation, controller, tryonId, {
+        fileName: state.fileName,
+        selectedSize: state.selectedSize ?? "",
+        sessionId,
+        idempotencyKey: state.idempotencyKey,
+      });
+    } catch (error) {
+      if (operationRef.current !== operation || controller.signal.aborted) return;
+      const normalized = normalizeError(error);
+      setState((current) => ({
+        ...current,
+        status: "submission_unknown",
+        stage: "submission_unknown",
+        error: normalized.error,
+        errorCode: "submission_unknown",
+      }));
+    }
+  };
+
+  /** Explicitly replay the same session + Idempotency-Key (never mints a new key). */
+  const retrySameKey = async () => {
+    const previous = lastAttemptRef.current;
+    if (!previous || !previous.sessionId) return;
+    await executeAttempt(previous, true);
   };
 
   const newAttempt = async () => {
@@ -410,8 +639,8 @@ function useTryonImplementation(onReveal?: () => void) {
     });
   };
 
-  // A user retry is a fresh attempt with a new idempotency key/session; demo retries
-  // re-enter the server-owned, pre-consented demo route instead of silently no-oping.
+  // A user retry on a confirmed failure/validation error creates a fresh attempt;
+  // uncertain submissions should use checkTryonStatus or retrySameKey instead.
   const retry = async () => {
     await newAttempt();
   };
@@ -426,5 +655,17 @@ function useTryonImplementation(onReveal?: () => void) {
     setState(INITIAL_STATE);
   };
 
-  return { ...state, garments, garmentsLoading, garmentsError, startTryon, startDemoTryon, retry, newAttempt, resetTryon };
+  return {
+    ...state,
+    garments,
+    garmentsLoading,
+    garmentsError,
+    startTryon,
+    startDemoTryon,
+    checkTryonStatus,
+    retrySameKey,
+    retry,
+    newAttempt,
+    resetTryon,
+  };
 }

@@ -19,6 +19,7 @@ const UPLOAD_LABELS = {
   idle: "ADD YOUR PHOTO",
   uploading: "PREPARING YOUR PHOTO",
   processing: "CREATING YOUR FIT",
+  submission_unknown: "TRY AGAIN",
   done: "CHANGE YOUR PHOTO",
   error: "TRY AGAIN",
 } as const;

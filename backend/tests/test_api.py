@@ -9,7 +9,10 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app import main, routes
-from app.clothsy import ProviderRejected, ProviderTimeout
+from app.clothsy import (
+    ProviderRejected,
+    ProviderTimeout,
+)
 from app.config import settings
 
 
@@ -68,6 +71,8 @@ class MemoryConnection:
         }
         self.jobs = {}
         self.idempotency = {}
+        self.fail_on_confirmed_write = False
+        self.fail_on_unknown_write = False
 
     async def fetchrow(self, query, *args):
         compact = " ".join(query.lower().split())
@@ -170,6 +175,7 @@ class MemoryConnection:
                 "provider_submission_state": submission_state,
                 "provider_submission_attempts": attempts,
                 "provider_submitted_at": submitted_at,
+                "last_error_code": None,
                 "result_url": None,
                 "fit_payload": json.loads(fit_payload),
                 "created_at": datetime.now(UTC),
@@ -189,7 +195,10 @@ class MemoryConnection:
             and "provider_submission_state = 'submitting'" in compact
         ):
             row = self.jobs.get(args[0])
-            if row is None:
+            if row is None or row["provider_tryon_id"] is not None:
+                return None
+            max_attempts = args[1] if len(args) > 1 else 3
+            if row["provider_submission_attempts"] >= max_attempts:
                 return None
             stale_submitting = row["provider_submission_state"] == "submitting" and row[
                 "updated_at"
@@ -201,7 +210,24 @@ class MemoryConnection:
                 return None
             row["provider_submission_state"] = "submitting"
             row["provider_submission_attempts"] += 1
-            return {"provider_submission_attempts": row["provider_submission_attempts"]}
+            row["last_error_code"] = None
+            row["updated_at"] = datetime.now(UTC)
+            return {
+                key: row[key]
+                for key in (
+                    "id",
+                    "provider_tryon_id",
+                    "provider_status",
+                    "provider_submission_state",
+                    "provider_submission_attempts",
+                    "last_error_code",
+                    "status",
+                )
+            }
+
+        if "select id, provider_tryon_id, provider_status" in compact:
+            row = self.jobs.get(args[0])
+            return dict(row) if row else None
 
         if "select provider_status from tryon_results" in compact:
             row = self.jobs.get(args[0])
@@ -336,6 +362,8 @@ class MemoryConnection:
             if row is None:
                 return "UPDATE 0"
             if "provider_tryon_id = $2" in compact:
+                if self.fail_on_confirmed_write:
+                    raise RuntimeError("simulated DB failure on confirmed write")
                 row.update(
                     {
                         "provider_tryon_id": args[1],
@@ -344,33 +372,63 @@ class MemoryConnection:
                         "provider_submitted_at": datetime.now(UTC),
                         "status": "processing",
                         "tryon_ms": args[2],
+                        "last_error_code": None,
+                        "updated_at": datetime.now(UTC),
                     }
                 )
             elif "provider_submission_state = 'unknown'" in compact:
+                if self.fail_on_unknown_write:
+                    raise RuntimeError("simulated DB failure on unknown write")
+                if (
+                    "and provider_tryon_id is null" in compact
+                    and row["provider_tryon_id"] is not None
+                ):
+                    return "UPDATE 0"
+                if "last_error_code = $2" in compact:
+                    error_code = args[1]
+                elif "provider_submission_attempts_exhausted" in compact:
+                    error_code = "PROVIDER_SUBMISSION_ATTEMPTS_EXHAUSTED"
+                elif "provider_persistence_failed" in compact:
+                    error_code = "PROVIDER_PERSISTENCE_FAILED"
+                else:
+                    error_code = "PROVIDER_OUTCOME_UNKNOWN"
                 row.update(
                     {
                         "provider_submission_state": "unknown",
                         "provider_status": "queued",
                         "status": "queued",
-                        "last_error_code": "PROVIDER_OUTCOME_UNKNOWN",
+                        "last_error_code": error_code,
+                        "updated_at": datetime.now(UTC),
                     }
                 )
             elif "provider_submission_state = 'pending'" in compact:
+                if (
+                    "and provider_tryon_id is null" in compact
+                    and row["provider_tryon_id"] is not None
+                ):
+                    return "UPDATE 0"
                 row.update(
                     {
                         "provider_submission_state": "pending",
                         "provider_status": "queued",
                         "status": "queued",
                         "last_error_code": "PROVIDER_RATE_LIMITED",
+                        "updated_at": datetime.now(UTC),
                     }
                 )
             elif "provider_submission_state = 'failed'" in compact:
+                if (
+                    "and provider_tryon_id is null" in compact
+                    and row["provider_tryon_id"] is not None
+                ):
+                    return "UPDATE 0"
                 row.update(
                     {
                         "provider_submission_state": "failed",
                         "provider_status": "failed",
                         "status": "failed",
                         "last_error_code": "PROVIDER_REJECTED",
+                        "updated_at": datetime.now(UTC),
                     }
                 )
             return "UPDATE 1"
@@ -386,29 +444,40 @@ class FakeClothsy:
         self.upload_calls = []
         self.create_calls = []
         self.poll_calls = []
+        self.correlation_ids = {"upload": [], "create": [], "poll": []}
         self.create_errors = list(create_errors or [])
 
-    async def upload_image(self, image_base64, kind):
+    async def upload_image(self, image_base64, kind, *, correlation_id=None):
         self.upload_calls.append((image_base64, kind))
+        self.correlation_ids["upload"].append(correlation_id)
         return (
             f"provider-image-{len(self.upload_calls)}",
             datetime.now(UTC) + timedelta(hours=24),
         )
 
     async def create_tryon(
-        self, person_image_id, garment_image_id, garment_title, *, consent, idempotency_key
+        self,
+        person_image_id,
+        garment_image_id,
+        garment_title,
+        *,
+        consent,
+        idempotency_key,
+        correlation_id=None,
     ):
         self.create_calls.append(
             (person_image_id, garment_image_id, garment_title, consent, idempotency_key)
         )
+        self.correlation_ids["create"].append(correlation_id)
         if self.create_errors:
             error = self.create_errors.pop(0)
             if error is not None:
                 raise error
         return f"provider-job-{len(self.create_calls)}"
 
-    async def get_tryon(self, provider_tryon_id):
+    async def get_tryon(self, provider_tryon_id, *, correlation_id=None):
         self.poll_calls.append(provider_tryon_id)
+        self.correlation_ids["poll"].append(correlation_id)
         return {"status": "completed", "result_url": "https://provider.example/result.webp"}
 
 
@@ -720,7 +789,7 @@ def test_ambiguous_provider_submission_recovers_with_same_key(client, monkeypatc
     first = test_client.post("/tryons", json=payload)
     job = next(iter(connection.jobs.values()))
     assert first.status_code == 202
-    assert first.json()["provider_status"] == "queued"
+    assert first.json()["provider_status"] == "submission_unknown"
     assert job["provider_submission_state"] == "unknown"
     assert job["provider_tryon_id"] is None
 

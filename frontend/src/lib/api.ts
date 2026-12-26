@@ -23,16 +23,24 @@ type ErrorPayload = {
 
 function bucketError(status: number, payload: ErrorPayload | null): ApiErrorCode {
   const code = payload?.code?.toLowerCase() ?? "";
+  if (code.includes("outcome_unknown") || code.includes("persistence_failed") || code.includes("submission_unknown")) {
+    return "submission_unknown";
+  }
   if (status === 429 || code.includes("busy") || code.includes("rate_limit")) return "provider_busy";
-  if (status === 408 || code.includes("timeout") || code.includes("timed_out")) return "timeout";
+  if (status === 408 || status === 504 || code.includes("timeout") || code.includes("timed_out")) return "timeout";
   if ([400, 404, 413, 415, 422].includes(status) || code.includes("valid") || code.includes("consent")) {
     return "validation";
   }
   return "general";
 }
 
-function structuredError(error: string, code: ApiErrorCode, status?: number): ApiError {
-  return { error, code, ...(status === undefined ? {} : { status }) };
+function structuredError(error: string, code: ApiErrorCode, status?: number, backendCode?: string): ApiError {
+  return {
+    error,
+    code,
+    ...(status === undefined ? {} : { status }),
+    ...(backendCode ? { backendCode } : {}),
+  };
 }
 
 async function request<TResponse>(path: string, init?: RequestInit): Promise<TResponse> {
@@ -57,7 +65,7 @@ async function request<TResponse>(path: string, init?: RequestInit): Promise<TRe
     const errorPayload = payload && typeof payload === "object" ? payload as ErrorPayload : null;
     const code = bucketError(response.status, errorPayload);
     const message = errorPayload?.error || errorPayload?.detail || `The fitting service returned ${response.status}.`;
-    throw structuredError(message, code, response.status);
+    throw structuredError(message, code, response.status, errorPayload?.code);
   }
 
   if (!payload) throw structuredError("The fitting service returned an empty response.", "general", response.status);

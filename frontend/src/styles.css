@@ -738,6 +738,14 @@ html.is-loading, html.is-loading body { overflow: hidden; }
   animation: fitting-reveal .7s cubic-bezier(.2, .8, .2, 1) both;
 }
 .tryon-status--error { color: #9B3A31; }
+.tryon-status--submission_unknown { color: #8A5A18; }
+.tryon-status--submission_unknown strong { color: #8A5A18; }
+.tryon-status__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .5rem;
+  margin-top: .25rem;
+}
 .foundation-act-two .foundation-index { margin-top: clamp(1.4rem, 3vh, 2.4rem); }
 @keyframes fitting-progress { from { transform: scaleX(.12); } to { transform: scaleX(1); } }
 @keyframes fitting-reveal {

@@ -39,6 +39,7 @@ class Settings(BaseSettings):
     provider_write_timeout_seconds: float = 18.0
     provider_pool_timeout_seconds: float = 4.0
     provider_max_attempts: int = 3
+    provider_max_submission_attempts: int = 3
     provider_max_elapsed_seconds: float = 35.0
     mock_tryon_duration_seconds: int = 5
 
