@@ -5,11 +5,14 @@ import hashlib
 import json
 import logging
 import time
+import warnings
 from datetime import datetime, timedelta, timezone
+from io import BytesIO
 from typing import Any
 from uuid import UUID, uuid4
 
-from fastapi import APIRouter, Header, HTTPException, Request, status
+from fastapi import APIRouter, File, Form, Header, HTTPException, Request, UploadFile, status
+from PIL import Image, UnidentifiedImageError
 
 from app.clothsy import (
     ClothsyClient,
@@ -31,6 +34,7 @@ from app.models import (
     ProviderStatus,
     SessionCreateRequest,
     SessionCreateResponse,
+    SessionGarmentCreateResponse,
     TryOnCreateRequest,
     TryOnCreateResponse,
     TryOnStatusResponse,
@@ -58,11 +62,29 @@ DB_TO_PROVIDER_STATUS = {
 }
 
 
-def _error(code: str, message: str, http_status: int) -> None:
+def _error(
+    code: str,
+    message: str,
+    http_status: int,
+    *,
+    headers: dict[str, str] | None = None,
+) -> None:
     raise HTTPException(
         status_code=http_status,
         detail={"error": message, "code": code},
+        headers=headers,
     )
+
+
+def _row_value(row: Any, key: str, default: Any = None) -> Any:
+    if row is None:
+        return default
+    if isinstance(row, dict):
+        return row.get(key, default)
+    try:
+        return row[key]
+    except (KeyError, IndexError, TypeError):
+        return default
 
 
 def _provider(request: Request) -> ClothsyClient:
@@ -76,21 +98,35 @@ def _provider(request: Request) -> ClothsyClient:
     return client
 
 
-def _provider_error(exc: ProviderError) -> None:
+def _provider_error(exc: ProviderError, *, tryon_id: UUID | None = None) -> None:
+    diag = getattr(exc, "diagnostics", None)
+    extra = diag.to_log_extra() if diag is not None else {}
+    if tryon_id is not None:
+        extra["tryon_id"] = str(tryon_id)
     if isinstance(exc, ProviderRateLimited):
+        logger.warning("provider_request_rate_limited", extra=extra)
+        retry_after_header = (
+            str(max(1, int(exc.retry_after + 0.999))) if exc.retry_after is not None else None
+        )
         _error(
             "PROVIDER_RATE_LIMITED",
             f"Clothsy rate limited the request; retry after {exc.retry_after or 1:.1f}s.",
             429,
+            headers={"Retry-After": retry_after_header} if retry_after_header else None,
         )
     if isinstance(exc, ProviderTimeout):
+        logger.error("provider_request_timeout", extra=extra)
         _error("PROVIDER_TIMEOUT", str(exc), 504)
     if isinstance(exc, ProviderUnavailable):
+        logger.error("provider_request_unavailable", extra=extra)
         _error("PROVIDER_UNAVAILABLE", str(exc), 503)
     if isinstance(exc, ProviderMalformedResponse):
+        logger.error("provider_request_malformed", extra=extra)
         _error("PROVIDER_BAD_RESPONSE", str(exc), 502)
     if isinstance(exc, ProviderRejected):
+        logger.error("provider_request_rejected", extra=extra)
         _error("PROVIDER_REJECTED", str(exc), 502)
+    logger.error("provider_request_error", extra=extra)
     _error("PROVIDER_ERROR", str(exc), 502)
 
 
@@ -131,18 +167,26 @@ def _decode_image_payload(value: str) -> tuple[bytes, str]:
 
 
 def _response_status(row: Any) -> ProviderStatus:
-    raw = row["provider_status"]
+    submission_state = _row_value(row, "provider_submission_state")
+    provider_tryon_id = _row_value(row, "provider_tryon_id")
+    if submission_state == "unknown" and not provider_tryon_id:
+        return "submission_unknown"
+    raw = _row_value(row, "provider_status")
     if raw in {"queued", "processing", "completed", "failed", "timed_out"}:
         return raw
-    db_status = row["status"]
+    db_status = _row_value(row, "status")
     return DB_TO_PROVIDER_STATUS.get(db_status, "queued")
 
 
-def _create_response(tryon_id: UUID, provider_status: ProviderStatus) -> TryOnCreateResponse:
+def _create_response(tryon_id: UUID, row: Any) -> TryOnCreateResponse:
+    provider_tryon_id = _row_value(row, "provider_tryon_id")
     return TryOnCreateResponse(
         tryon_id=tryon_id,
-        provider_status=provider_status,
+        provider_status=_response_status(row),
         status_url=f"/tryons/{tryon_id}",
+        provider_submission_state=_row_value(row, "provider_submission_state"),
+        provider_job_confirmed=bool(provider_tryon_id),
+        last_error_code=_row_value(row, "last_error_code"),
     )
 
 
@@ -179,7 +223,11 @@ async def _upload_person_image(
 
     started = time.perf_counter()
     try:
-        image_id, expires_at = await client.upload_image(image_base64, "person")
+        image_id, expires_at = await client.upload_image(
+            image_base64,
+            "person",
+            correlation_id=f"person-upload-{image_hash[:12]}",
+        )
     except ProviderError as exc:
         _provider_error(exc)
         raise AssertionError("unreachable") from exc
@@ -256,6 +304,458 @@ async def create_session(payload: SessionCreateRequest, request: Request) -> Ses
     return SessionCreateResponse(session_id=row["id"], expires_at=row["expires_at"])
 
 
+def _validate_garment_image_bytes(
+    image_bytes: bytes,
+    *,
+    filename: str | None = None,
+    content_type: str | None = None,
+) -> tuple[str, str]:
+    """Validate actual JPEG/PNG structure, MIME type, extension, and pixel dimensions."""
+    if not image_bytes:
+        _error("INVALID_IMAGE", "The supplied garment image is empty.", 422)
+    if len(image_bytes) > settings.image_max_bytes:
+        _error("IMAGE_TOO_LARGE", "Garment images must not exceed 4 MB.", 413)
+
+    try:
+        with warnings.catch_warnings():
+            warnings.simplefilter("error", Image.DecompressionBombWarning)
+            with Image.open(BytesIO(image_bytes)) as image:
+                image_format = image.format
+                width, height = image.size
+                if image_format not in {"JPEG", "PNG"}:
+                    _error(
+                        "UNSUPPORTED_IMAGE_FORMAT",
+                        "Only valid JPEG or PNG garment images are supported.",
+                        415,
+                    )
+                if width <= 0 or height <= 0 or width * height > 40_000_000:
+                    _error(
+                        "IMAGE_DIMENSIONS_INVALID",
+                        "Garment images must have valid dimensions and no more than 40 megapixels.",
+                        422,
+                    )
+                image.verify()
+    except HTTPException:
+        raise
+    except (
+        Image.DecompressionBombError,
+        Image.DecompressionBombWarning,
+        UnidentifiedImageError,
+        OSError,
+        ValueError,
+    ) as exc:
+        _error(
+            "INVALID_IMAGE",
+            "The uploaded image is corrupted or cannot be safely decoded.",
+            422,
+        )
+        raise AssertionError("unreachable") from exc
+
+    detected_kind = "jpeg" if image_format == "JPEG" else "png"
+    detected_mime = "image/jpeg" if detected_kind == "jpeg" else "image/png"
+    normalized_mime = (content_type or "").split(";", 1)[0].strip().lower()
+    allowed_mimes = {"image/jpeg", "image/jpg", "image/png"}
+    if normalized_mime and normalized_mime not in allowed_mimes:
+        _error(
+            "IMAGE_MIME_MISMATCH",
+            "The uploaded file MIME type does not match a JPEG or PNG image.",
+            422,
+        )
+    if normalized_mime in {"image/jpeg", "image/jpg"} and detected_kind != "jpeg":
+        _error(
+            "IMAGE_MIME_MISMATCH",
+            "The uploaded file claims to be JPEG but its content is not JPEG.",
+            422,
+        )
+    if normalized_mime == "image/png" and detected_kind != "png":
+        _error(
+            "IMAGE_MIME_MISMATCH",
+            "The uploaded file claims to be PNG but its content is not PNG.",
+            422,
+        )
+
+    if filename:
+        suffix = filename.strip().lower().rsplit(".", 1)[-1] if "." in filename else ""
+        if suffix and suffix not in {"jpg", "jpeg", "png"}:
+            _error(
+                "IMAGE_EXTENSION_MISMATCH",
+                "Only .jpg, .jpeg, or .png garment image files are supported.",
+                422,
+            )
+        if suffix in {"jpg", "jpeg"} and detected_kind != "jpeg":
+            _error(
+                "IMAGE_EXTENSION_MISMATCH",
+                "The file extension (.jpg/.jpeg) does not match the image content.",
+                422,
+            )
+        if suffix == "png" and detected_kind != "png":
+            _error(
+                "IMAGE_EXTENSION_MISMATCH",
+                "The file extension (.png) does not match the image content.",
+                422,
+            )
+
+    return detected_kind, detected_mime
+
+
+def _parse_sizes_field(raw_sizes: str) -> list[str]:
+    """Parse a JSON array or comma-separated list of garment sizes."""
+    cleaned = (raw_sizes or "").strip()
+    if not cleaned:
+        _error("SIZES_REQUIRED", "At least one available garment size is required.", 422)
+    items: list[str]
+    if cleaned.startswith("["):
+        try:
+            decoded = json.loads(cleaned)
+        except ValueError:
+            _error(
+                "INVALID_SIZES",
+                "Sizes must be a valid JSON list or comma-separated values.",
+                422,
+            )
+            raise AssertionError("unreachable")
+        if not isinstance(decoded, list):
+            _error("INVALID_SIZES", "Sizes must be a list of strings.", 422)
+        items = [str(item).strip() for item in decoded if str(item).strip()]
+    else:
+        items = [part.strip() for part in cleaned.split(",") if part.strip()]
+
+    deduped: list[str] = []
+    seen: set[str] = set()
+    for item in items:
+        if len(item) > 24:
+            _error("INVALID_SIZES", "Each size label must be 24 characters or fewer.", 422)
+        key = item.lower()
+        if key not in seen:
+            seen.add(key)
+            deduped.append(item)
+    if not deduped:
+        _error("SIZES_REQUIRED", "At least one available garment size is required.", 422)
+    if len(deduped) > 20:
+        _error("INVALID_SIZES", "A garment cannot have more than 20 size options.", 422)
+    return deduped
+
+
+def _parse_size_chart_field(raw_chart: str | None) -> dict[str, object]:
+    if not raw_chart or not raw_chart.strip():
+        return {}
+    try:
+        decoded = json.loads(raw_chart)
+    except ValueError:
+        _error("INVALID_SIZE_CHART", "Size chart must be valid JSON.", 422)
+        raise AssertionError("unreachable")
+    if not isinstance(decoded, dict):
+        _error("INVALID_SIZE_CHART", "Size chart must be a JSON object.", 422)
+    return decoded
+
+
+async def _upload_garment_image(
+    request: Request,
+    pool: Any,
+    image_hash: str,
+    image_base64: str,
+) -> tuple[str, datetime, datetime, int]:
+    uploaded_at = datetime.now(timezone.utc)
+    expires_at = uploaded_at + timedelta(hours=settings.provider_image_ttl_hours)
+
+    if settings.use_mock_clothsy:
+        return f"mock-garment-{image_hash[:24]}", uploaded_at, expires_at, 0
+
+    client = _provider(request)
+    async with pool.acquire() as connection:
+        cached = await connection.fetchrow(
+            """
+            SELECT provider_image_id, uploaded_at, expires_at
+            FROM provider_image_cache
+            WHERE image_kind = 'garment' AND image_hash = $1
+              AND expires_at > NOW() + INTERVAL '5 minutes'
+            """,
+            image_hash,
+        )
+    if cached is not None:
+        return (
+            cached["provider_image_id"],
+            cached["uploaded_at"],
+            cached["expires_at"],
+            0,
+        )
+
+    started = time.perf_counter()
+    try:
+        image_id, expires_at = await client.upload_image(
+            image_base64,
+            "garment",
+            correlation_id=f"garment-upload-{image_hash[:12]}",
+        )
+    except ProviderError as exc:
+        _provider_error(exc)
+        raise AssertionError("unreachable") from exc
+    upload_ms = int((time.perf_counter() - started) * 1000)
+    uploaded_at = datetime.now(timezone.utc)
+    async with pool.acquire() as connection:
+        await connection.execute(
+            """
+            INSERT INTO provider_image_cache (
+                image_kind, image_hash, provider_image_id, uploaded_at, expires_at
+            )
+            VALUES ('garment', $1, $2, $3, $4)
+            ON CONFLICT (image_kind, image_hash) DO UPDATE
+            SET provider_image_id = EXCLUDED.provider_image_id,
+                uploaded_at = EXCLUDED.uploaded_at,
+                expires_at = EXCLUDED.expires_at
+            """,
+            image_hash,
+            image_id,
+            uploaded_at,
+            expires_at,
+        )
+    return image_id, uploaded_at, expires_at, upload_ms
+
+
+@router.post(
+    "/sessions/{session_id}/garments",
+    response_model=SessionGarmentCreateResponse,
+    status_code=status.HTTP_201_CREATED,
+)
+async def create_session_garment(
+    session_id: UUID,
+    request: Request,
+    file: UploadFile = File(...),
+    title: str = Form(...),
+    sizes: str = Form(...),
+    brand: str | None = Form(default=None),
+    category: str | None = Form(default=None),
+    style_tag: str | None = Form(default=None),
+    size_chart: str | None = Form(default=None),
+) -> SessionGarmentCreateResponse:
+    cleaned_title = (title or "").strip()
+    if not cleaned_title or len(cleaned_title) > 120:
+        _error(
+            "GARMENT_TITLE_INVALID",
+            "Garment name is required and must be 1-120 characters.",
+            422,
+        )
+    parsed_sizes = _parse_sizes_field(sizes)
+    parsed_size_chart = _parse_size_chart_field(size_chart)
+    cleaned_brand = (brand or "").strip() or None
+    cleaned_category = (category or "").strip() or None
+    cleaned_style_tag = (style_tag or "").strip() or None
+    if cleaned_brand is not None and len(cleaned_brand) > 120:
+        _error("GARMENT_BRAND_INVALID", "Brand must be 120 characters or fewer.", 422)
+    if cleaned_category is not None and len(cleaned_category) > 80:
+        _error("GARMENT_CATEGORY_INVALID", "Category must be 80 characters or fewer.", 422)
+    if cleaned_style_tag is not None and len(cleaned_style_tag) > 120:
+        _error("GARMENT_STYLE_INVALID", "Style description must be 120 characters or fewer.", 422)
+
+    image_bytes = await file.read(settings.image_max_bytes + 1)
+    _validate_garment_image_bytes(
+        image_bytes,
+        filename=file.filename,
+        content_type=file.content_type,
+    )
+    image_hash = hashlib.sha256(image_bytes).hexdigest()
+    encoded_image = base64.b64encode(image_bytes).decode("ascii")
+
+    pool = get_pool()
+    async with pool.acquire() as connection:
+        session = await connection.fetchrow(
+            """
+            SELECT id, consent, expires_at
+            FROM sessions
+            WHERE id = $1
+            """,
+            session_id,
+        )
+    if session is None:
+        _error("SESSION_NOT_FOUND", "Session was not found.", 404)
+    if session["consent"] is not True:
+        _error("CONSENT_REQUIRED", "Session does not have recorded consent.", 403)
+    if session["expires_at"] <= datetime.now(timezone.utc):
+        _error("SESSION_EXPIRED", "Session has expired.", 410)
+
+    # Reuse existing record for the exact same session + image hash + title
+    # if its provider reference is still safely unexpired.
+    safe_expiry = datetime.now(timezone.utc) + timedelta(
+        seconds=settings.provider_image_expiry_safety_seconds
+    )
+    async with pool.acquire() as connection:
+        existing = await connection.fetchrow(
+            """
+            SELECT id, session_id, title, brand, category, style_tag,
+                   sizes, size_chart, provider_image_expires_at, created_at
+            FROM session_garments
+            WHERE session_id = $1 AND image_hash = $2 AND title = $3
+              AND provider_image_expires_at > $4
+            """,
+            session_id,
+            image_hash,
+            cleaned_title,
+            safe_expiry,
+        )
+    if existing is not None:
+        async with pool.acquire() as connection:
+            updated = await connection.fetchrow(
+                """
+                UPDATE session_garments
+                SET brand = $3,
+                    category = $4,
+                    style_tag = $5,
+                    sizes = $6,
+                    size_chart = $7::jsonb
+                WHERE id = $1 AND session_id = $2
+                RETURNING id, session_id, title, brand, category, style_tag,
+                          sizes, size_chart, provider_image_expires_at, created_at
+                """,
+                existing["id"],
+                session_id,
+                cleaned_brand,
+                cleaned_category,
+                cleaned_style_tag,
+                parsed_sizes,
+                json.dumps(parsed_size_chart),
+            )
+        if updated is None:
+            _error(
+                "GARMENT_PERSISTENCE_FAILED",
+                "The uploaded garment could not be refreshed. Please upload it again.",
+                503,
+            )
+        return SessionGarmentCreateResponse(
+            session_garment_id=updated["id"],
+            session_id=updated["session_id"],
+            title=updated["title"],
+            brand=updated["brand"],
+            category=updated["category"],
+            style_tag=updated["style_tag"],
+            sizes=list(updated["sizes"] or []),
+            size_chart=_json_object(updated["size_chart"]),
+            created_at=updated["created_at"],
+            expires_at=updated["provider_image_expires_at"],
+        )
+
+    image_id, uploaded_at, provider_expires_at, upload_ms = await _upload_garment_image(
+        request,
+        pool,
+        image_hash,
+        encoded_image,
+    )
+    try:
+        async with pool.acquire() as connection:
+            row = await connection.fetchrow(
+                """
+                INSERT INTO session_garments (
+                    session_id, title, brand, category, style_tag,
+                    sizes, size_chart, image_hash,
+                    provider_image_id, provider_image_uploaded_at, provider_image_expires_at
+                )
+                VALUES ($1, $2, $3, $4, $5, $6, $7::jsonb, $8, $9, $10, $11)
+                ON CONFLICT (session_id, image_hash, title) DO UPDATE
+                SET brand = EXCLUDED.brand,
+                    category = EXCLUDED.category,
+                    style_tag = EXCLUDED.style_tag,
+                    sizes = EXCLUDED.sizes,
+                    size_chart = EXCLUDED.size_chart,
+                    provider_image_id = EXCLUDED.provider_image_id,
+                    provider_image_uploaded_at = EXCLUDED.provider_image_uploaded_at,
+                    provider_image_expires_at = EXCLUDED.provider_image_expires_at
+                RETURNING id, session_id, title, brand, category, style_tag,
+                          sizes, size_chart, provider_image_expires_at, created_at
+                """,
+                session_id,
+                cleaned_title,
+                cleaned_brand,
+                cleaned_category,
+                cleaned_style_tag,
+                parsed_sizes,
+                json.dumps(parsed_size_chart),
+                image_hash,
+                image_id,
+                uploaded_at,
+                provider_expires_at,
+            )
+    except Exception as exc:
+        logger.error(
+            "session_garment_persistence_failed",
+            extra={
+                "session_id": str(session_id),
+                "image_hash_prefix": image_hash[:12],
+                "mocked": settings.use_mock_clothsy,
+            },
+        )
+        _error(
+            "GARMENT_PERSISTENCE_FAILED",
+            "Could not save the uploaded garment metadata. Please retry.",
+            503,
+        )
+        raise AssertionError("unreachable") from exc
+
+    logger.info(
+        "session_garment_created",
+        extra={
+            "session_id": str(session_id),
+            "session_garment_id": str(row["id"]),
+            "upload_ms": upload_ms,
+            "mocked": settings.use_mock_clothsy,
+        },
+    )
+    return SessionGarmentCreateResponse(
+        session_garment_id=row["id"],
+        session_id=row["session_id"],
+        title=row["title"],
+        brand=row["brand"],
+        category=row["category"],
+        style_tag=row["style_tag"],
+        sizes=list(row["sizes"] or []),
+        size_chart=_json_object(row["size_chart"]),
+        created_at=row["created_at"],
+        expires_at=row["provider_image_expires_at"],
+    )
+
+
+@router.get(
+    "/sessions/{session_id}/garments",
+    response_model=list[SessionGarmentCreateResponse],
+)
+async def list_session_garments(session_id: UUID) -> list[SessionGarmentCreateResponse]:
+    pool = get_pool()
+    async with pool.acquire() as connection:
+        session = await connection.fetchrow(
+            "SELECT id, consent, expires_at FROM sessions WHERE id = $1",
+            session_id,
+        )
+        if session is None:
+            _error("SESSION_NOT_FOUND", "Session was not found.", 404)
+        if session["consent"] is not True:
+            _error("CONSENT_REQUIRED", "Session does not have recorded consent.", 403)
+        if session["expires_at"] <= datetime.now(timezone.utc):
+            _error("SESSION_EXPIRED", "Session has expired.", 410)
+        rows = await connection.fetch(
+            """
+            SELECT id, session_id, title, brand, category, style_tag,
+                   sizes, size_chart, provider_image_expires_at, created_at
+            FROM session_garments
+            WHERE session_id = $1
+            ORDER BY created_at DESC
+            """,
+            session_id,
+        )
+    return [
+        SessionGarmentCreateResponse(
+            session_garment_id=row["id"],
+            session_id=row["session_id"],
+            title=row["title"],
+            brand=row["brand"],
+            category=row["category"],
+            style_tag=row["style_tag"],
+            sizes=list(row["sizes"] or []),
+            size_chart=_json_object(row["size_chart"]),
+            created_at=row["created_at"],
+            expires_at=row["provider_image_expires_at"],
+        )
+        for row in rows
+    ]
+
+
 @router.get("/garments", response_model=list[GarmentResponse])
 async def list_garments() -> list[GarmentResponse]:
     async with get_pool().acquire() as connection:
@@ -290,7 +790,8 @@ async def _reserve_tryon(
     existing = await connection.fetchrow(
         """
         SELECT id, request_fingerprint, provider_tryon_id, provider_status,
-               provider_submission_state, status
+               provider_submission_state, provider_submission_attempts,
+               last_error_code, status
         FROM tryon_results
         WHERE idempotency_key = $1
         """,
@@ -312,21 +813,24 @@ async def _reserve_tryon(
     row = await connection.fetchrow(
         """
         INSERT INTO tryon_results (
-            session_id, garment_id, garment_title, provider_tryon_id,
-            idempotency_key, request_fingerprint, status, fit_payload,
-            provider_status, provider_submission_state, provider_submission_attempts,
-            provider_submitted_at, upload_ms
+            session_id, garment_id, session_garment_id, selected_size,
+            garment_title, provider_tryon_id, idempotency_key, request_fingerprint,
+            status, fit_payload, provider_status, provider_submission_state,
+            provider_submission_attempts, provider_submitted_at, upload_ms
         )
         VALUES (
-            $1, $2, $3, $4, $5, $6, $7, $8::jsonb,
-            $9, $10, $11, $12, $13
+            $1, $2, $3, $4, $5, $6, $7, $8, $9, $10::jsonb,
+            $11, $12, $13, $14, $15
         )
         ON CONFLICT (idempotency_key) DO NOTHING
         RETURNING id, request_fingerprint, provider_tryon_id, provider_status,
-                  provider_submission_state, status
+                  provider_submission_state, provider_submission_attempts,
+                  last_error_code, status
         """,
         payload.session_id,
         payload.garment_id,
+        payload.session_garment_id,
+        payload.selected_size,
         garment["title"],
         mock_provider_id,
         payload.idempotency_key,
@@ -354,7 +858,8 @@ async def _reserve_tryon(
     existing = await connection.fetchrow(
         """
         SELECT id, request_fingerprint, provider_tryon_id, provider_status,
-               provider_submission_state, status
+               provider_submission_state, provider_submission_attempts,
+               last_error_code, status
         FROM tryon_results
         WHERE idempotency_key = $1
         """,
@@ -365,6 +870,31 @@ async def _reserve_tryon(
     return existing["id"], False, existing
 
 
+async def _fetch_submission_row(pool: Any, tryon_id: UUID) -> dict[str, Any]:
+    async with pool.acquire() as connection:
+        row = await connection.fetchrow(
+            """
+            SELECT id, provider_tryon_id, provider_status,
+                   provider_submission_state, provider_submission_attempts,
+                   last_error_code, status
+            FROM tryon_results
+            WHERE id = $1
+            """,
+            tryon_id,
+        )
+    if row is None:
+        return {
+            "id": tryon_id,
+            "provider_tryon_id": None,
+            "provider_status": "queued",
+            "provider_submission_state": "unknown",
+            "provider_submission_attempts": 0,
+            "last_error_code": "PROVIDER_OUTCOME_UNKNOWN",
+            "status": "queued",
+        }
+    return dict(row)
+
+
 async def _submit_real_tryon(
     request: Request,
     pool: Any,
@@ -373,17 +903,11 @@ async def _submit_real_tryon(
     session: Any,
     garment: Any,
     existing_state: str,
-) -> ProviderStatus:
+) -> dict[str, Any]:
     if existing_state not in {"pending", "unknown", "submitting"}:
-        async with pool.acquire() as connection:
-            row = await connection.fetchrow(
-                "SELECT provider_status FROM tryon_results WHERE id = $1",
-                tryon_id,
-            )
-        if row is None:
-            return "queued"
-        return _response_status({"status": "queued", "provider_status": row["provider_status"]})
+        return await _fetch_submission_row(pool, tryon_id)
 
+    max_attempts = max(1, settings.provider_max_submission_attempts)
     async with pool.acquire() as connection:
         claimed = await connection.fetchrow(
             """
@@ -393,6 +917,8 @@ async def _submit_real_tryon(
                 updated_at = NOW(),
                 last_error_code = NULL
             WHERE id = $1
+              AND provider_tryon_id IS NULL
+              AND provider_submission_attempts < $2
               AND (
                   provider_submission_state IN ('pending', 'unknown')
                   OR (
@@ -400,29 +926,62 @@ async def _submit_real_tryon(
                       AND updated_at <= NOW() - INTERVAL '2 minutes'
                   )
               )
-            RETURNING provider_submission_attempts
+            RETURNING id, provider_tryon_id, provider_status,
+                      provider_submission_state, provider_submission_attempts,
+                      last_error_code, status
             """,
             tryon_id,
+            max_attempts,
         )
     if claimed is None:
-        async with pool.acquire() as connection:
-            row = await connection.fetchrow(
-                "SELECT provider_status FROM tryon_results WHERE id = $1",
-                tryon_id,
+        current = await _fetch_submission_row(pool, tryon_id)
+        if (
+            not current.get("provider_tryon_id")
+            and current.get("provider_submission_state") in {"pending", "unknown"}
+            and (current.get("provider_submission_attempts") or 0) >= max_attempts
+        ):
+            logger.warning(
+                "provider_tryon_submission_attempts_exhausted",
+                extra={
+                    "tryon_id": str(tryon_id),
+                    "provider_submission_attempts": current.get("provider_submission_attempts"),
+                },
             )
-        if row is None:
-            return "queued"
-        return _response_status({"status": "queued", "provider_status": row["provider_status"]})
+            async with pool.acquire() as connection:
+                await connection.execute(
+                    """
+                    UPDATE tryon_results
+                    SET provider_submission_state = 'unknown',
+                        provider_status = 'queued',
+                        status = 'queued',
+                        last_error_code = 'PROVIDER_SUBMISSION_ATTEMPTS_EXHAUSTED',
+                        updated_at = NOW()
+                    WHERE id = $1 AND provider_tryon_id IS NULL
+                    """,
+                    tryon_id,
+                )
+            current.update(
+                {
+                    "provider_submission_state": "unknown",
+                    "provider_status": "queued",
+                    "status": "queued",
+                    "last_error_code": "PROVIDER_SUBMISSION_ATTEMPTS_EXHAUSTED",
+                }
+            )
+        return current
 
+    attempts = _row_value(claimed, "provider_submission_attempts", 1)
     client = _provider(request)
+    catalogue_title = (garment["title"] or "").strip()
     started = time.perf_counter()
     try:
         provider_id = await client.create_tryon(
             session["person_image_id"],
             garment["provider_image_id"],
-            garment["title"],
+            catalogue_title,
             consent=True,
             idempotency_key=payload.idempotency_key,
+            correlation_id=str(tryon_id),
         )
     except ProviderRateLimited as exc:
         async with pool.acquire() as connection:
@@ -432,30 +991,57 @@ async def _submit_real_tryon(
                 SET provider_submission_state = 'pending',
                     provider_status = 'queued', status = 'queued',
                     last_error_code = 'PROVIDER_RATE_LIMITED', updated_at = NOW()
-                WHERE id = $1
+                WHERE id = $1 AND provider_tryon_id IS NULL
                 """,
                 tryon_id,
             )
-        _provider_error(exc)
+        _provider_error(exc, tryon_id=tryon_id)
         raise AssertionError("unreachable") from exc
-    except (ProviderTimeout, ProviderUnavailable):
+    except (ProviderTimeout, ProviderUnavailable, ProviderMalformedResponse) as exc:
         # Submission outcome is uncertain. Keep the app job/key durable and recover
-        # by replaying the same request with the same provider idempotency key.
-        async with pool.acquire() as connection:
-            await connection.execute(
-                """
-                UPDATE tryon_results
-                SET provider_submission_state = 'unknown',
-                    provider_status = 'queued', status = 'queued',
-                    last_error_code = 'PROVIDER_OUTCOME_UNKNOWN', updated_at = NOW()
-                WHERE id = $1
-                """,
-                tryon_id,
-            )
-        logger.warning(
-            "provider_tryon_submission_outcome_unknown", extra={"tryon_id": str(tryon_id)}
+        # by checking status or replaying the same request with the same key.
+        error_code = (
+            "PROVIDER_BAD_RESPONSE"
+            if isinstance(exc, ProviderMalformedResponse)
+            else "PROVIDER_OUTCOME_UNKNOWN"
         )
-        return "queued"
+        diag = getattr(exc, "diagnostics", None)
+        extra = diag.to_log_extra() if diag is not None else {}
+        extra["tryon_id"] = str(tryon_id)
+        try:
+            async with pool.acquire() as connection:
+                await connection.execute(
+                    """
+                    UPDATE tryon_results
+                    SET provider_submission_state = 'unknown',
+                        provider_status = 'queued', status = 'queued',
+                        last_error_code = $2, updated_at = NOW()
+                    WHERE id = $1 AND provider_tryon_id IS NULL
+                    """,
+                    tryon_id,
+                    error_code,
+                )
+        except Exception as db_exc:
+            logger.error("provider_tryon_unknown_state_persistence_failed", extra=extra)
+            _error(
+                "PROVIDER_PERSISTENCE_FAILED",
+                (
+                    "The fitting outcome could not be confirmed and saving its status failed. "
+                    "Do not submit a new fitting."
+                ),
+                503,
+            )
+            raise AssertionError("unreachable") from db_exc
+        logger.warning("provider_tryon_submission_outcome_unknown", extra=extra)
+        return {
+            "id": tryon_id,
+            "provider_tryon_id": None,
+            "provider_status": "queued",
+            "provider_submission_state": "unknown",
+            "provider_submission_attempts": attempts,
+            "last_error_code": error_code,
+            "status": "queued",
+        }
     except ProviderError as exc:
         async with pool.acquire() as connection:
             await connection.execute(
@@ -465,33 +1051,76 @@ async def _submit_real_tryon(
                     provider_status = 'failed', status = 'failed',
                     last_error_code = 'PROVIDER_REJECTED',
                     completed_at = NOW(), updated_at = NOW()
-                WHERE id = $1
+                WHERE id = $1 AND provider_tryon_id IS NULL
                 """,
                 tryon_id,
             )
-        _provider_error(exc)
+        _provider_error(exc, tryon_id=tryon_id)
         raise AssertionError("unreachable") from exc
 
     tryon_ms = int((time.perf_counter() - started) * 1000)
-    async with pool.acquire() as connection:
-        await connection.execute(
-            """
-            UPDATE tryon_results
-            SET provider_tryon_id = $2,
-                provider_status = 'processing',
-                provider_submission_state = 'submitted',
-                provider_submitted_at = NOW(),
-                status = 'processing',
-                tryon_ms = $3,
-                last_error_code = NULL,
-                updated_at = NOW()
-            WHERE id = $1
-            """,
-            tryon_id,
-            provider_id,
-            tryon_ms,
+    try:
+        async with pool.acquire() as connection:
+            await connection.execute(
+                """
+                UPDATE tryon_results
+                SET provider_tryon_id = $2,
+                    provider_status = 'processing',
+                    provider_submission_state = 'submitted',
+                    provider_submitted_at = NOW(),
+                    status = 'processing',
+                    tryon_ms = $3,
+                    last_error_code = NULL,
+                    updated_at = NOW()
+                WHERE id = $1
+                """,
+                tryon_id,
+                provider_id,
+                tryon_ms,
+            )
+    except Exception as exc:
+        logger.error(
+            "provider_tryon_persistence_failed",
+            extra={
+                "tryon_id": str(tryon_id),
+                "correlation_id": str(tryon_id),
+                "provider_job_confirmed": True,
+            },
         )
-    return "processing"
+        try:
+            async with pool.acquire() as connection:
+                await connection.execute(
+                    """
+                    UPDATE tryon_results
+                    SET provider_submission_state = 'unknown',
+                        provider_status = 'queued',
+                        status = 'queued',
+                        last_error_code = 'PROVIDER_PERSISTENCE_FAILED',
+                        updated_at = NOW()
+                    WHERE id = $1 AND provider_tryon_id IS NULL
+                    """,
+                    tryon_id,
+                )
+        except Exception:
+            pass
+        _error(
+            "PROVIDER_PERSISTENCE_FAILED",
+            (
+                "Clothsy accepted this fitting, but saving its status failed. "
+                "Do not submit a new fitting."
+            ),
+            503,
+        )
+        raise AssertionError("unreachable") from exc
+    return {
+        "id": tryon_id,
+        "provider_tryon_id": provider_id,
+        "provider_status": "processing",
+        "provider_submission_state": "submitted",
+        "provider_submission_attempts": attempts,
+        "last_error_code": None,
+        "status": "processing",
+    }
 
 
 @router.post(
@@ -509,8 +1138,47 @@ async def create_tryon(
     if idempotency_header and idempotency_header != payload.idempotency_key:
         _error("IDEMPOTENCY_KEY_MISMATCH", "Header and body idempotency keys must match.", 400)
 
+    fingerprint = hashlib.sha256(
+        json.dumps(
+            {
+                "session_id": str(payload.session_id),
+                "garment_id": payload.garment_id,
+                "session_garment_id": (
+                    str(payload.session_garment_id) if payload.session_garment_id else None
+                ),
+                "selected_size": payload.selected_size,
+                "garment_title": payload.garment_title,
+                "consent": True,
+            },
+            sort_keys=True,
+            separators=(",", ":"),
+        ).encode("utf-8")
+    ).hexdigest()
+
     pool = get_pool()
     async with pool.acquire() as connection:
+        existing_row = await connection.fetchrow(
+            """
+            SELECT id, request_fingerprint, provider_tryon_id, provider_status,
+                   provider_submission_state, provider_submission_attempts,
+                   last_error_code, status
+            FROM tryon_results
+            WHERE idempotency_key = $1
+            """,
+            payload.idempotency_key,
+        )
+        if existing_row is not None:
+            if existing_row["request_fingerprint"] != fingerprint:
+                _error(
+                    "IDEMPOTENCY_CONFLICT",
+                    "Idempotency key was already used for a different request.",
+                    409,
+                )
+            if settings.use_mock_clothsy or existing_row["provider_tryon_id"]:
+                return _create_response(existing_row["id"], existing_row)
+            if _row_value(existing_row, "provider_submission_state") == "failed":
+                return _create_response(existing_row["id"], existing_row)
+
         session = await connection.fetchrow(
             """
             SELECT id, person_image_id, consent, expires_at,
@@ -524,80 +1192,118 @@ async def create_tryon(
             _error("SESSION_NOT_FOUND", "Session was not found.", 404)
         if session["consent"] is not True:
             _error("CONSENT_REQUIRED", "Session does not have recorded consent.", 403)
-        if session["expires_at"] <= datetime.now(timezone.utc):
+        if existing_row is None and session["expires_at"] <= datetime.now(timezone.utc):
             _error("SESSION_EXPIRED", "Session has expired.", 410)
 
-        garment = await connection.fetchrow(
-            """
-            SELECT garment_id, title, provider_image_id,
-                   provider_image_uploaded_at, provider_image_expires_at
-            FROM garments
-            WHERE garment_id = $1 AND active = TRUE
-            """,
-            payload.garment_id,
-        )
-        if garment is None:
-            _error("GARMENT_NOT_FOUND", "Garment is not present in the active catalogue.", 404)
+        if payload.session_garment_id is not None:
+            garment = await connection.fetchrow(
+                """
+                SELECT id, session_id, title, sizes, provider_image_id,
+                       provider_image_uploaded_at, provider_image_expires_at
+                FROM session_garments
+                WHERE id = $1
+                """,
+                payload.session_garment_id,
+            )
+            if garment is None:
+                _error(
+                    "GARMENT_NOT_FOUND",
+                    "Uploaded garment was not found for this session.",
+                    404,
+                )
+            if garment["session_id"] != payload.session_id:
+                _error(
+                    "GARMENT_SESSION_MISMATCH",
+                    "Uploaded garment does not belong to this fitting session.",
+                    403,
+                )
+        else:
+            garment = await connection.fetchrow(
+                """
+                SELECT garment_id, title, sizes, provider_image_id,
+                       provider_image_uploaded_at, provider_image_expires_at
+                FROM garments
+                WHERE garment_id = $1 AND active = TRUE
+                """,
+                payload.garment_id,
+            )
+            if garment is None:
+                _error("GARMENT_NOT_FOUND", "Garment is not present in the active catalogue.", 404)
+
+        if payload.session_garment_id is not None and not payload.selected_size:
+            _error(
+                "INVALID_GARMENT_SIZE",
+                "Select an available size for the uploaded garment.",
+                422,
+            )
+        if payload.selected_size is not None and payload.selected_size not in (
+            garment["sizes"] or []
+        ):
+            _error(
+                "INVALID_GARMENT_SIZE",
+                "The selected size is not available for this garment.",
+                422,
+            )
+
         # The payload title is only part of the idempotency fingerprint.
-        # The catalogue title is stored and is the only title sent to Clothsy.
+        # The stored garment title is the only title sent to Clothsy.
 
         if not settings.use_mock_clothsy:
             _provider(request)
-            safe_expiry = datetime.now(timezone.utc) + timedelta(
-                seconds=settings.provider_image_expiry_safety_seconds
-            )
-            if (
-                not garment["provider_image_id"]
-                or garment["provider_image_uploaded_at"] is None
-                or garment["provider_image_expires_at"] is None
-                or garment["provider_image_expires_at"] <= safe_expiry
-            ):
+            stored_title = (garment["title"] or "").strip()
+            if not stored_title or len(stored_title) > 120:
                 _error(
-                    "GARMENT_IMAGE_NOT_READY",
-                    (
-                        "This garment has no verified, unexpired Clothsy image ID. "
-                        "Upload it through Clothsy POST /images and update the catalogue metadata."
-                    ),
+                    "GARMENT_TITLE_INVALID",
+                    "Stored garment title must be 1-120 characters before submitting to Clothsy.",
                     503,
                 )
-            if (
-                not session["person_image_expires_at"]
-                or session["person_image_expires_at"] <= safe_expiry
-            ):
-                _error(
-                    "PERSON_IMAGE_EXPIRED",
-                    "The uploaded person image reference has expired. Create a new session.",
-                    410,
+            # A same-key replay with no confirmed provider job still needs live
+            # person/garment image references. Never submit using expired IDs.
+            if not existing_row or not _row_value(existing_row, "provider_tryon_id"):
+                safe_expiry = datetime.now(timezone.utc) + timedelta(
+                    seconds=settings.provider_image_expiry_safety_seconds
                 )
+                if (
+                    not garment["provider_image_id"]
+                    or garment["provider_image_uploaded_at"] is None
+                    or garment["provider_image_expires_at"] is None
+                    or garment["provider_image_expires_at"] <= safe_expiry
+                ):
+                    _error(
+                        "GARMENT_IMAGE_NOT_READY",
+                        (
+                            "This garment has no verified, unexpired Clothsy image ID. "
+                            "Upload it through Clothsy POST /images and update the "
+                            "catalogue metadata."
+                        ),
+                        503,
+                    )
+                if (
+                    not session["person_image_expires_at"]
+                    or session["person_image_expires_at"] <= safe_expiry
+                ):
+                    _error(
+                        "PERSON_IMAGE_EXPIRED",
+                        "The uploaded person image reference has expired. Create a new session.",
+                        410,
+                    )
 
-    fingerprint = hashlib.sha256(
-        json.dumps(
-            {
-                "session_id": str(payload.session_id),
-                "garment_id": payload.garment_id,
-                "garment_title": payload.garment_title,
-                "consent": True,
-            },
-            sort_keys=True,
-            separators=(",", ":"),
-        ).encode("utf-8")
-    ).hexdigest()
+    if existing_row is not None:
+        tryon_id, existing = existing_row["id"], existing_row
+    else:
+        async with pool.acquire() as connection:
+            tryon_id, _created, existing = await _reserve_tryon(
+                connection,
+                payload,
+                garment,
+                fingerprint,
+                session["upload_ms"],
+            )
 
-    async with pool.acquire() as connection:
-        tryon_id, _created, existing = await _reserve_tryon(
-            connection,
-            payload,
-            garment,
-            fingerprint,
-            session["upload_ms"],
-        )
+    if settings.use_mock_clothsy or existing["provider_tryon_id"]:
+        return _create_response(tryon_id, existing)
 
-    if settings.use_mock_clothsy:
-        return _create_response(tryon_id, _response_status(existing))
-    if existing["provider_tryon_id"]:
-        return _create_response(tryon_id, _response_status(existing))
-
-    provider_status = await _submit_real_tryon(
+    updated_row = await _submit_real_tryon(
         request,
         pool,
         tryon_id,
@@ -606,7 +1312,7 @@ async def create_tryon(
         garment,
         existing["provider_submission_state"],
     )
-    return _create_response(tryon_id, provider_status)
+    return _create_response(tryon_id, updated_row)
 
 
 @router.post("/demo/tryon", response_model=DemoTryOnResponse, status_code=status.HTTP_202_ACCEPTED)
@@ -647,9 +1353,10 @@ async def get_tryon(tryon_id: UUID, request: Request) -> TryOnStatusResponse:
     async with pool.acquire() as connection:
         row = await connection.fetchrow(
             """
-            SELECT id, status, provider_status, provider_tryon_id, result_url,
+            SELECT id, status, provider_status, provider_tryon_id,
+                   provider_submission_state, last_error_code, result_url,
                    fit_payload, created_at, completed_at, upload_ms, tryon_ms,
-                   poll_total_ms, end_to_end_ms
+                   poll_total_ms, end_to_end_ms, selected_size
             FROM tryon_results
             WHERE id = $1
             """,
@@ -671,15 +1378,19 @@ async def get_tryon(tryon_id: UUID, request: Request) -> TryOnStatusResponse:
                 result_url = row["result_url"]
     elif (
         provider_status in {"queued", "processing"}
+        and _row_value(row, "provider_submission_state") != "unknown"
         and row["provider_tryon_id"]
         and not str(row["provider_tryon_id"]).startswith("mock-")
     ):
         client = _provider(request)
         started = time.perf_counter()
         try:
-            provider_result = await client.get_tryon(row["provider_tryon_id"])
+            provider_result = await client.get_tryon(
+                row["provider_tryon_id"],
+                correlation_id=str(tryon_id),
+            )
         except ProviderError as exc:
-            _provider_error(exc)
+            _provider_error(exc, tryon_id=tryon_id)
             raise AssertionError("unreachable") from exc
         poll_ms = int((time.perf_counter() - started) * 1000)
         provider_status = provider_result["status"]
@@ -720,6 +1431,10 @@ async def get_tryon(tryon_id: UUID, request: Request) -> TryOnStatusResponse:
         tryon_ms=row["tryon_ms"],
         poll_total_ms=row["poll_total_ms"],
         end_to_end_ms=row["end_to_end_ms"],
+        provider_submission_state=_row_value(row, "provider_submission_state"),
+        provider_job_confirmed=bool(_row_value(row, "provider_tryon_id")),
+        last_error_code=_row_value(row, "last_error_code"),
+        selected_size=_row_value(row, "selected_size"),
     )
 
 
