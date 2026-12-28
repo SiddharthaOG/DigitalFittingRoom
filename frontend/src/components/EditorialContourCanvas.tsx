@@ -99,7 +99,7 @@ void main() {
   float quietMask = mix(0.20, 1.0, smoothstep(0.16, 0.96, centerDist));
 
   // Soft top/bottom vignette so edges melt cleanly into the paper.
-  float edgeFade = smoothstep(-0.56, -0.28, vUv.y - 0.5) * smoothstep(0.56, 0.30, vUv.y - 0.5);
+  float edgeFade = smoothstep(-0.56, -0.28, vUv.y - 0.5) * (1.0 - smoothstep(0.30, 0.56, vUv.y - 0.5));
 
   float warmMix = clamp(wake * 0.88, 0.0, 1.0);
   vec3 strokeColor = mix(uInkColor, uAccentColor, warmMix * 0.82);
