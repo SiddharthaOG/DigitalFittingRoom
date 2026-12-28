@@ -5,11 +5,14 @@ import hashlib
 import json
 import logging
 import time
+import warnings
 from datetime import datetime, timedelta, timezone
+from io import BytesIO
 from typing import Any
 from uuid import UUID, uuid4
 
-from fastapi import APIRouter, Header, HTTPException, Request, status
+from fastapi import APIRouter, File, Form, Header, HTTPException, Request, UploadFile, status
+from PIL import Image, UnidentifiedImageError
 
 from app.clothsy import (
     ClothsyClient,
@@ -31,6 +34,7 @@ from app.models import (
     ProviderStatus,
     SessionCreateRequest,
     SessionCreateResponse,
+    SessionGarmentCreateResponse,
     TryOnCreateRequest,
     TryOnCreateResponse,
     TryOnStatusResponse,
@@ -300,6 +304,458 @@ async def create_session(payload: SessionCreateRequest, request: Request) -> Ses
     return SessionCreateResponse(session_id=row["id"], expires_at=row["expires_at"])
 
 
+def _validate_garment_image_bytes(
+    image_bytes: bytes,
+    *,
+    filename: str | None = None,
+    content_type: str | None = None,
+) -> tuple[str, str]:
+    """Validate actual JPEG/PNG structure, MIME type, extension, and pixel dimensions."""
+    if not image_bytes:
+        _error("INVALID_IMAGE", "The supplied garment image is empty.", 422)
+    if len(image_bytes) > settings.image_max_bytes:
+        _error("IMAGE_TOO_LARGE", "Garment images must not exceed 4 MB.", 413)
+
+    try:
+        with warnings.catch_warnings():
+            warnings.simplefilter("error", Image.DecompressionBombWarning)
+            with Image.open(BytesIO(image_bytes)) as image:
+                image_format = image.format
+                width, height = image.size
+                if image_format not in {"JPEG", "PNG"}:
+                    _error(
+                        "UNSUPPORTED_IMAGE_FORMAT",
+                        "Only valid JPEG or PNG garment images are supported.",
+                        415,
+                    )
+                if width <= 0 or height <= 0 or width * height > 40_000_000:
+                    _error(
+                        "IMAGE_DIMENSIONS_INVALID",
+                        "Garment images must have valid dimensions and no more than 40 megapixels.",
+                        422,
+                    )
+                image.verify()
+    except HTTPException:
+        raise
+    except (
+        Image.DecompressionBombError,
+        Image.DecompressionBombWarning,
+        UnidentifiedImageError,
+        OSError,
+        ValueError,
+    ) as exc:
+        _error(
+            "INVALID_IMAGE",
+            "The uploaded image is corrupted or cannot be safely decoded.",
+            422,
+        )
+        raise AssertionError("unreachable") from exc
+
+    detected_kind = "jpeg" if image_format == "JPEG" else "png"
+    detected_mime = "image/jpeg" if detected_kind == "jpeg" else "image/png"
+    normalized_mime = (content_type or "").split(";", 1)[0].strip().lower()
+    allowed_mimes = {"image/jpeg", "image/jpg", "image/png"}
+    if normalized_mime and normalized_mime not in allowed_mimes:
+        _error(
+            "IMAGE_MIME_MISMATCH",
+            "The uploaded file MIME type does not match a JPEG or PNG image.",
+            422,
+        )
+    if normalized_mime in {"image/jpeg", "image/jpg"} and detected_kind != "jpeg":
+        _error(
+            "IMAGE_MIME_MISMATCH",
+            "The uploaded file claims to be JPEG but its content is not JPEG.",
+            422,
+        )
+    if normalized_mime == "image/png" and detected_kind != "png":
+        _error(
+            "IMAGE_MIME_MISMATCH",
+            "The uploaded file claims to be PNG but its content is not PNG.",
+            422,
+        )
+
+    if filename:
+        suffix = filename.strip().lower().rsplit(".", 1)[-1] if "." in filename else ""
+        if suffix and suffix not in {"jpg", "jpeg", "png"}:
+            _error(
+                "IMAGE_EXTENSION_MISMATCH",
+                "Only .jpg, .jpeg, or .png garment image files are supported.",
+                422,
+            )
+        if suffix in {"jpg", "jpeg"} and detected_kind != "jpeg":
+            _error(
+                "IMAGE_EXTENSION_MISMATCH",
+                "The file extension (.jpg/.jpeg) does not match the image content.",
+                422,
+            )
+        if suffix == "png" and detected_kind != "png":
+            _error(
+                "IMAGE_EXTENSION_MISMATCH",
+                "The file extension (.png) does not match the image content.",
+                422,
+            )
+
+    return detected_kind, detected_mime
+
+
+def _parse_sizes_field(raw_sizes: str) -> list[str]:
+    """Parse a JSON array or comma-separated list of garment sizes."""
+    cleaned = (raw_sizes or "").strip()
+    if not cleaned:
+        _error("SIZES_REQUIRED", "At least one available garment size is required.", 422)
+    items: list[str]
+    if cleaned.startswith("["):
+        try:
+            decoded = json.loads(cleaned)
+        except ValueError:
+            _error(
+                "INVALID_SIZES",
+                "Sizes must be a valid JSON list or comma-separated values.",
+                422,
+            )
+            raise AssertionError("unreachable")
+        if not isinstance(decoded, list):
+            _error("INVALID_SIZES", "Sizes must be a list of strings.", 422)
+        items = [str(item).strip() for item in decoded if str(item).strip()]
+    else:
+        items = [part.strip() for part in cleaned.split(",") if part.strip()]
+
+    deduped: list[str] = []
+    seen: set[str] = set()
+    for item in items:
+        if len(item) > 24:
+            _error("INVALID_SIZES", "Each size label must be 24 characters or fewer.", 422)
+        key = item.lower()
+        if key not in seen:
+            seen.add(key)
+            deduped.append(item)
+    if not deduped:
+        _error("SIZES_REQUIRED", "At least one available garment size is required.", 422)
+    if len(deduped) > 20:
+        _error("INVALID_SIZES", "A garment cannot have more than 20 size options.", 422)
+    return deduped
+
+
+def _parse_size_chart_field(raw_chart: str | None) -> dict[str, object]:
+    if not raw_chart or not raw_chart.strip():
+        return {}
+    try:
+        decoded = json.loads(raw_chart)
+    except ValueError:
+        _error("INVALID_SIZE_CHART", "Size chart must be valid JSON.", 422)
+        raise AssertionError("unreachable")
+    if not isinstance(decoded, dict):
+        _error("INVALID_SIZE_CHART", "Size chart must be a JSON object.", 422)
+    return decoded
+
+
+async def _upload_garment_image(
+    request: Request,
+    pool: Any,
+    image_hash: str,
+    image_base64: str,
+) -> tuple[str, datetime, datetime, int]:
+    uploaded_at = datetime.now(timezone.utc)
+    expires_at = uploaded_at + timedelta(hours=settings.provider_image_ttl_hours)
+
+    if settings.use_mock_clothsy:
+        return f"mock-garment-{image_hash[:24]}", uploaded_at, expires_at, 0
+
+    client = _provider(request)
+    async with pool.acquire() as connection:
+        cached = await connection.fetchrow(
+            """
+            SELECT provider_image_id, uploaded_at, expires_at
+            FROM provider_image_cache
+            WHERE image_kind = 'garment' AND image_hash = $1
+              AND expires_at > NOW() + INTERVAL '5 minutes'
+            """,
+            image_hash,
+        )
+    if cached is not None:
+        return (
+            cached["provider_image_id"],
+            cached["uploaded_at"],
+            cached["expires_at"],
+            0,
+        )
+
+    started = time.perf_counter()
+    try:
+        image_id, expires_at = await client.upload_image(
+            image_base64,
+            "garment",
+            correlation_id=f"garment-upload-{image_hash[:12]}",
+        )
+    except ProviderError as exc:
+        _provider_error(exc)
+        raise AssertionError("unreachable") from exc
+    upload_ms = int((time.perf_counter() - started) * 1000)
+    uploaded_at = datetime.now(timezone.utc)
+    async with pool.acquire() as connection:
+        await connection.execute(
+            """
+            INSERT INTO provider_image_cache (
+                image_kind, image_hash, provider_image_id, uploaded_at, expires_at
+            )
+            VALUES ('garment', $1, $2, $3, $4)
+            ON CONFLICT (image_kind, image_hash) DO UPDATE
+            SET provider_image_id = EXCLUDED.provider_image_id,
+                uploaded_at = EXCLUDED.uploaded_at,
+                expires_at = EXCLUDED.expires_at
+            """,
+            image_hash,
+            image_id,
+            uploaded_at,
+            expires_at,
+        )
+    return image_id, uploaded_at, expires_at, upload_ms
+
+
+@router.post(
+    "/sessions/{session_id}/garments",
+    response_model=SessionGarmentCreateResponse,
+    status_code=status.HTTP_201_CREATED,
+)
+async def create_session_garment(
+    session_id: UUID,
+    request: Request,
+    file: UploadFile = File(...),
+    title: str = Form(...),
+    sizes: str = Form(...),
+    brand: str | None = Form(default=None),
+    category: str | None = Form(default=None),
+    style_tag: str | None = Form(default=None),
+    size_chart: str | None = Form(default=None),
+) -> SessionGarmentCreateResponse:
+    cleaned_title = (title or "").strip()
+    if not cleaned_title or len(cleaned_title) > 120:
+        _error(
+            "GARMENT_TITLE_INVALID",
+            "Garment name is required and must be 1-120 characters.",
+            422,
+        )
+    parsed_sizes = _parse_sizes_field(sizes)
+    parsed_size_chart = _parse_size_chart_field(size_chart)
+    cleaned_brand = (brand or "").strip() or None
+    cleaned_category = (category or "").strip() or None
+    cleaned_style_tag = (style_tag or "").strip() or None
+    if cleaned_brand is not None and len(cleaned_brand) > 120:
+        _error("GARMENT_BRAND_INVALID", "Brand must be 120 characters or fewer.", 422)
+    if cleaned_category is not None and len(cleaned_category) > 80:
+        _error("GARMENT_CATEGORY_INVALID", "Category must be 80 characters or fewer.", 422)
+    if cleaned_style_tag is not None and len(cleaned_style_tag) > 120:
+        _error("GARMENT_STYLE_INVALID", "Style description must be 120 characters or fewer.", 422)
+
+    image_bytes = await file.read(settings.image_max_bytes + 1)
+    _validate_garment_image_bytes(
+        image_bytes,
+        filename=file.filename,
+        content_type=file.content_type,
+    )
+    image_hash = hashlib.sha256(image_bytes).hexdigest()
+    encoded_image = base64.b64encode(image_bytes).decode("ascii")
+
+    pool = get_pool()
+    async with pool.acquire() as connection:
+        session = await connection.fetchrow(
+            """
+            SELECT id, consent, expires_at
+            FROM sessions
+            WHERE id = $1
+            """,
+            session_id,
+        )
+    if session is None:
+        _error("SESSION_NOT_FOUND", "Session was not found.", 404)
+    if session["consent"] is not True:
+        _error("CONSENT_REQUIRED", "Session does not have recorded consent.", 403)
+    if session["expires_at"] <= datetime.now(timezone.utc):
+        _error("SESSION_EXPIRED", "Session has expired.", 410)
+
+    # Reuse existing record for the exact same session + image hash + title
+    # if its provider reference is still safely unexpired.
+    safe_expiry = datetime.now(timezone.utc) + timedelta(
+        seconds=settings.provider_image_expiry_safety_seconds
+    )
+    async with pool.acquire() as connection:
+        existing = await connection.fetchrow(
+            """
+            SELECT id, session_id, title, brand, category, style_tag,
+                   sizes, size_chart, provider_image_expires_at, created_at
+            FROM session_garments
+            WHERE session_id = $1 AND image_hash = $2 AND title = $3
+              AND provider_image_expires_at > $4
+            """,
+            session_id,
+            image_hash,
+            cleaned_title,
+            safe_expiry,
+        )
+    if existing is not None:
+        async with pool.acquire() as connection:
+            updated = await connection.fetchrow(
+                """
+                UPDATE session_garments
+                SET brand = $3,
+                    category = $4,
+                    style_tag = $5,
+                    sizes = $6,
+                    size_chart = $7::jsonb
+                WHERE id = $1 AND session_id = $2
+                RETURNING id, session_id, title, brand, category, style_tag,
+                          sizes, size_chart, provider_image_expires_at, created_at
+                """,
+                existing["id"],
+                session_id,
+                cleaned_brand,
+                cleaned_category,
+                cleaned_style_tag,
+                parsed_sizes,
+                json.dumps(parsed_size_chart),
+            )
+        if updated is None:
+            _error(
+                "GARMENT_PERSISTENCE_FAILED",
+                "The uploaded garment could not be refreshed. Please upload it again.",
+                503,
+            )
+        return SessionGarmentCreateResponse(
+            session_garment_id=updated["id"],
+            session_id=updated["session_id"],
+            title=updated["title"],
+            brand=updated["brand"],
+            category=updated["category"],
+            style_tag=updated["style_tag"],
+            sizes=list(updated["sizes"] or []),
+            size_chart=_json_object(updated["size_chart"]),
+            created_at=updated["created_at"],
+            expires_at=updated["provider_image_expires_at"],
+        )
+
+    image_id, uploaded_at, provider_expires_at, upload_ms = await _upload_garment_image(
+        request,
+        pool,
+        image_hash,
+        encoded_image,
+    )
+    try:
+        async with pool.acquire() as connection:
+            row = await connection.fetchrow(
+                """
+                INSERT INTO session_garments (
+                    session_id, title, brand, category, style_tag,
+                    sizes, size_chart, image_hash,
+                    provider_image_id, provider_image_uploaded_at, provider_image_expires_at
+                )
+                VALUES ($1, $2, $3, $4, $5, $6, $7::jsonb, $8, $9, $10, $11)
+                ON CONFLICT (session_id, image_hash, title) DO UPDATE
+                SET brand = EXCLUDED.brand,
+                    category = EXCLUDED.category,
+                    style_tag = EXCLUDED.style_tag,
+                    sizes = EXCLUDED.sizes,
+                    size_chart = EXCLUDED.size_chart,
+                    provider_image_id = EXCLUDED.provider_image_id,
+                    provider_image_uploaded_at = EXCLUDED.provider_image_uploaded_at,
+                    provider_image_expires_at = EXCLUDED.provider_image_expires_at
+                RETURNING id, session_id, title, brand, category, style_tag,
+                          sizes, size_chart, provider_image_expires_at, created_at
+                """,
+                session_id,
+                cleaned_title,
+                cleaned_brand,
+                cleaned_category,
+                cleaned_style_tag,
+                parsed_sizes,
+                json.dumps(parsed_size_chart),
+                image_hash,
+                image_id,
+                uploaded_at,
+                provider_expires_at,
+            )
+    except Exception as exc:
+        logger.error(
+            "session_garment_persistence_failed",
+            extra={
+                "session_id": str(session_id),
+                "image_hash_prefix": image_hash[:12],
+                "mocked": settings.use_mock_clothsy,
+            },
+        )
+        _error(
+            "GARMENT_PERSISTENCE_FAILED",
+            "Could not save the uploaded garment metadata. Please retry.",
+            503,
+        )
+        raise AssertionError("unreachable") from exc
+
+    logger.info(
+        "session_garment_created",
+        extra={
+            "session_id": str(session_id),
+            "session_garment_id": str(row["id"]),
+            "upload_ms": upload_ms,
+            "mocked": settings.use_mock_clothsy,
+        },
+    )
+    return SessionGarmentCreateResponse(
+        session_garment_id=row["id"],
+        session_id=row["session_id"],
+        title=row["title"],
+        brand=row["brand"],
+        category=row["category"],
+        style_tag=row["style_tag"],
+        sizes=list(row["sizes"] or []),
+        size_chart=_json_object(row["size_chart"]),
+        created_at=row["created_at"],
+        expires_at=row["provider_image_expires_at"],
+    )
+
+
+@router.get(
+    "/sessions/{session_id}/garments",
+    response_model=list[SessionGarmentCreateResponse],
+)
+async def list_session_garments(session_id: UUID) -> list[SessionGarmentCreateResponse]:
+    pool = get_pool()
+    async with pool.acquire() as connection:
+        session = await connection.fetchrow(
+            "SELECT id, consent, expires_at FROM sessions WHERE id = $1",
+            session_id,
+        )
+        if session is None:
+            _error("SESSION_NOT_FOUND", "Session was not found.", 404)
+        if session["consent"] is not True:
+            _error("CONSENT_REQUIRED", "Session does not have recorded consent.", 403)
+        if session["expires_at"] <= datetime.now(timezone.utc):
+            _error("SESSION_EXPIRED", "Session has expired.", 410)
+        rows = await connection.fetch(
+            """
+            SELECT id, session_id, title, brand, category, style_tag,
+                   sizes, size_chart, provider_image_expires_at, created_at
+            FROM session_garments
+            WHERE session_id = $1
+            ORDER BY created_at DESC
+            """,
+            session_id,
+        )
+    return [
+        SessionGarmentCreateResponse(
+            session_garment_id=row["id"],
+            session_id=row["session_id"],
+            title=row["title"],
+            brand=row["brand"],
+            category=row["category"],
+            style_tag=row["style_tag"],
+            sizes=list(row["sizes"] or []),
+            size_chart=_json_object(row["size_chart"]),
+            created_at=row["created_at"],
+            expires_at=row["provider_image_expires_at"],
+        )
+        for row in rows
+    ]
+
+
 @router.get("/garments", response_model=list[GarmentResponse])
 async def list_garments() -> list[GarmentResponse]:
     async with get_pool().acquire() as connection:
@@ -357,14 +813,14 @@ async def _reserve_tryon(
     row = await connection.fetchrow(
         """
         INSERT INTO tryon_results (
-            session_id, garment_id, garment_title, provider_tryon_id,
-            idempotency_key, request_fingerprint, status, fit_payload,
-            provider_status, provider_submission_state, provider_submission_attempts,
-            provider_submitted_at, upload_ms
+            session_id, garment_id, session_garment_id, selected_size,
+            garment_title, provider_tryon_id, idempotency_key, request_fingerprint,
+            status, fit_payload, provider_status, provider_submission_state,
+            provider_submission_attempts, provider_submitted_at, upload_ms
         )
         VALUES (
-            $1, $2, $3, $4, $5, $6, $7, $8::jsonb,
-            $9, $10, $11, $12, $13
+            $1, $2, $3, $4, $5, $6, $7, $8, $9, $10::jsonb,
+            $11, $12, $13, $14, $15
         )
         ON CONFLICT (idempotency_key) DO NOTHING
         RETURNING id, request_fingerprint, provider_tryon_id, provider_status,
@@ -373,6 +829,8 @@ async def _reserve_tryon(
         """,
         payload.session_id,
         payload.garment_id,
+        payload.session_garment_id,
+        payload.selected_size,
         garment["title"],
         mock_provider_id,
         payload.idempotency_key,
@@ -685,6 +1143,10 @@ async def create_tryon(
             {
                 "session_id": str(payload.session_id),
                 "garment_id": payload.garment_id,
+                "session_garment_id": (
+                    str(payload.session_garment_id) if payload.session_garment_id else None
+                ),
+                "selected_size": payload.selected_size,
                 "garment_title": payload.garment_title,
                 "consent": True,
             },
@@ -733,33 +1195,71 @@ async def create_tryon(
         if existing_row is None and session["expires_at"] <= datetime.now(timezone.utc):
             _error("SESSION_EXPIRED", "Session has expired.", 410)
 
-        garment = await connection.fetchrow(
-            """
-            SELECT garment_id, title, provider_image_id,
-                   provider_image_uploaded_at, provider_image_expires_at
-            FROM garments
-            WHERE garment_id = $1 AND active = TRUE
-            """,
-            payload.garment_id,
-        )
-        if garment is None:
-            _error("GARMENT_NOT_FOUND", "Garment is not present in the active catalogue.", 404)
+        if payload.session_garment_id is not None:
+            garment = await connection.fetchrow(
+                """
+                SELECT id, session_id, title, sizes, provider_image_id,
+                       provider_image_uploaded_at, provider_image_expires_at
+                FROM session_garments
+                WHERE id = $1
+                """,
+                payload.session_garment_id,
+            )
+            if garment is None:
+                _error(
+                    "GARMENT_NOT_FOUND",
+                    "Uploaded garment was not found for this session.",
+                    404,
+                )
+            if garment["session_id"] != payload.session_id:
+                _error(
+                    "GARMENT_SESSION_MISMATCH",
+                    "Uploaded garment does not belong to this fitting session.",
+                    403,
+                )
+        else:
+            garment = await connection.fetchrow(
+                """
+                SELECT garment_id, title, sizes, provider_image_id,
+                       provider_image_uploaded_at, provider_image_expires_at
+                FROM garments
+                WHERE garment_id = $1 AND active = TRUE
+                """,
+                payload.garment_id,
+            )
+            if garment is None:
+                _error("GARMENT_NOT_FOUND", "Garment is not present in the active catalogue.", 404)
+
+        if payload.session_garment_id is not None and not payload.selected_size:
+            _error(
+                "INVALID_GARMENT_SIZE",
+                "Select an available size for the uploaded garment.",
+                422,
+            )
+        if payload.selected_size is not None and payload.selected_size not in (
+            garment["sizes"] or []
+        ):
+            _error(
+                "INVALID_GARMENT_SIZE",
+                "The selected size is not available for this garment.",
+                422,
+            )
+
         # The payload title is only part of the idempotency fingerprint.
-        # The catalogue title is stored and is the only title sent to Clothsy.
+        # The stored garment title is the only title sent to Clothsy.
 
         if not settings.use_mock_clothsy:
             _provider(request)
-            catalogue_title = (garment["title"] or "").strip()
-            if not catalogue_title or len(catalogue_title) > 120:
+            stored_title = (garment["title"] or "").strip()
+            if not stored_title or len(stored_title) > 120:
                 _error(
                     "GARMENT_TITLE_INVALID",
-                    (
-                        "Catalogue garment title must be 1-120 characters "
-                        "before submitting to Clothsy."
-                    ),
+                    "Stored garment title must be 1-120 characters before submitting to Clothsy.",
                     503,
                 )
-            if existing_row is None:
+            # A same-key replay with no confirmed provider job still needs live
+            # person/garment image references. Never submit using expired IDs.
+            if not existing_row or not _row_value(existing_row, "provider_tryon_id"):
                 safe_expiry = datetime.now(timezone.utc) + timedelta(
                     seconds=settings.provider_image_expiry_safety_seconds
                 )
@@ -856,7 +1356,7 @@ async def get_tryon(tryon_id: UUID, request: Request) -> TryOnStatusResponse:
             SELECT id, status, provider_status, provider_tryon_id,
                    provider_submission_state, last_error_code, result_url,
                    fit_payload, created_at, completed_at, upload_ms, tryon_ms,
-                   poll_total_ms, end_to_end_ms
+                   poll_total_ms, end_to_end_ms, selected_size
             FROM tryon_results
             WHERE id = $1
             """,
@@ -934,6 +1434,7 @@ async def get_tryon(tryon_id: UUID, request: Request) -> TryOnStatusResponse:
         provider_submission_state=_row_value(row, "provider_submission_state"),
         provider_job_confirmed=bool(_row_value(row, "provider_tryon_id")),
         last_error_code=_row_value(row, "last_error_code"),
+        selected_size=_row_value(row, "selected_size"),
     )
 
 

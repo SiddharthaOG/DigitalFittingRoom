@@ -2,7 +2,7 @@ from datetime import datetime
 from typing import Literal
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 
 class SessionCreateRequest(BaseModel):
@@ -17,14 +17,39 @@ class SessionCreateResponse(BaseModel):
     expires_at: datetime
 
 
+class SessionGarmentCreateResponse(BaseModel):
+    """Public response for a session-scoped custom garment (never exposes provider_image_id)."""
+
+    session_garment_id: UUID
+    session_id: UUID
+    title: str
+    brand: str | None = None
+    category: str | None = None
+    style_tag: str | None = None
+    sizes: list[str]
+    size_chart: dict[str, object] = Field(default_factory=dict)
+    created_at: datetime
+    expires_at: datetime
+
+
 class TryOnCreateRequest(BaseModel):
     model_config = ConfigDict(str_strip_whitespace=True)
 
     session_id: UUID
-    garment_id: str = Field(min_length=1, max_length=255)
-    garment_title: str = Field(min_length=1, max_length=120)
+    garment_id: str | None = Field(default=None, min_length=1, max_length=255)
+    session_garment_id: UUID | None = None
+    selected_size: str | None = Field(default=None, min_length=1, max_length=24)
+    garment_title: str | None = Field(default=None, min_length=1, max_length=120)
     consent: Literal[True]
     idempotency_key: str = Field(min_length=8, max_length=128, pattern=r"^[A-Za-z0-9_-]{8,128}$")
+
+    @model_validator(mode="after")
+    def _validate_single_garment_source(self) -> "TryOnCreateRequest":
+        has_catalogue = self.garment_id is not None
+        has_custom = self.session_garment_id is not None
+        if has_catalogue == has_custom:
+            raise ValueError("Provide exactly one of garment_id or session_garment_id.")
+        return self
 
 
 class FitAssessment(BaseModel):
@@ -75,6 +100,7 @@ class TryOnStatusResponse(BaseModel):
     provider_submission_state: ProviderSubmissionState | None = None
     provider_job_confirmed: bool | None = None
     last_error_code: str | None = None
+    selected_size: str | None = None
 
 
 class GarmentResponse(BaseModel):

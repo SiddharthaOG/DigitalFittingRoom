@@ -131,7 +131,10 @@ class MemoryConnection:
                 return {"person_image_id": session["person_image_id"]}
             return None
 
-        if "select garment_id, title, provider_image_id" in compact and "from garments" in compact:
+        if (
+            "select garment_id, title, sizes, provider_image_id" in compact
+            and "from garments" in compact
+        ):
             garment = self.garments.get(args[0])
             return dict(garment) if garment else None
 
@@ -149,6 +152,8 @@ class MemoryConnection:
             (
                 session_id,
                 garment_id,
+                session_garment_id,
+                selected_size,
                 title,
                 provider_id,
                 idem,
@@ -166,6 +171,8 @@ class MemoryConnection:
                 "id": job_id,
                 "session_id": session_id,
                 "garment_id": garment_id,
+                "session_garment_id": session_garment_id,
+                "selected_size": selected_size,
                 "garment_title": title,
                 "provider_tryon_id": provider_id,
                 "idempotency_key": idem,

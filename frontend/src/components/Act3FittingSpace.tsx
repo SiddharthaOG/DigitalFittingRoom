@@ -1,9 +1,13 @@
-import { useCallback, useState, type CSSProperties } from "react";
+import { useCallback, useEffect, useState, type CSSProperties } from "react";
 import type { StartTryonInput, TryonFlowState } from "../hooks/useTryon";
-import type { FitZone, Garment } from "../types/api";
+import type { CustomGarmentUploadInput, FitZone, Garment } from "../types/api";
 import { FitConciergePanel } from "./FitConciergePanel";
 
-const MAX_IMAGE_BYTES = 10 * 1024 * 1024;
+const MAX_IMAGE_BYTES = 4 * 1024 * 1024;
+const MAX_GARMENT_IMAGE_BYTES = 4 * 1024 * 1024;
+const ALLOWED_PERSON_MIME_TYPES = new Set(["image/jpeg", "image/png"]);
+const ALLOWED_GARMENT_MIME_TYPES = new Set(["image/jpeg", "image/png"]);
+const DEFAULT_CUSTOM_SIZES = ["XS", "S", "M", "L", "XL"];
 const UPLOAD_LABELS = {
   idle: "ADD YOUR PHOTO",
   uploading: "PREPARING YOUR PHOTO",
@@ -112,21 +116,51 @@ export function Act3FittingSpace({
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [selectedGarmentId, setSelectedGarmentId] = useState(garmentId ?? "");
   const [selectedSizeState, setSelectedSizeState] = useState("");
+  const [garmentMode, setGarmentMode] = useState<"catalogue" | "custom">("catalogue");
+  const [customGarmentFile, setCustomGarmentFile] = useState<File | null>(null);
+  const [customGarmentPreviewUrl, setCustomGarmentPreviewUrl] = useState<string | null>(null);
+  const [customGarmentTitle, setCustomGarmentTitle] = useState("");
+  const [customGarmentSizes, setCustomGarmentSizes] = useState<string[]>(["M"]);
+  const [customGarmentBrand, setCustomGarmentBrand] = useState("");
+  const [customGarmentCategory, setCustomGarmentCategory] = useState("");
+  const [customGarmentStyleTag, setCustomGarmentStyleTag] = useState("");
+  const [customGarmentError, setCustomGarmentError] = useState<string | null>(null);
   const [consent, setConsent] = useState(false);
   const [localError, setLocalError] = useState<string | null>(null);
   const [readingPhoto, setReadingPhoto] = useState(false);
   const [previousResultCleared, setPreviousResultCleared] = useState(false);
   const closeConcierge = useCallback(() => setConciergeOpen(false), []);
 
-  const selectedGarment = garments.find((garment) => garment.garment_id === selectedGarmentId) ?? garments[0] ?? null;
-  const selectedSize = selectedGarment?.sizes.includes(selectedSizeState)
+  useEffect(() => {
+    if (!customGarmentFile) {
+      setCustomGarmentPreviewUrl(null);
+      return;
+    }
+    const url = URL.createObjectURL(customGarmentFile);
+    setCustomGarmentPreviewUrl(url);
+    return () => URL.revokeObjectURL(url);
+  }, [customGarmentFile]);
+
+  const isCustomMode = garmentMode === "custom";
+  const selectedGarment = isCustomMode
+    ? null
+    : (garments.find((garment) => garment.garment_id === selectedGarmentId) ?? garments[0] ?? null);
+  const availableSizes = isCustomMode ? customGarmentSizes : (selectedGarment?.sizes ?? []);
+  const selectedSize = availableSizes.includes(selectedSizeState)
     ? selectedSizeState
-    : selectedGarment?.sizes[0] ?? "";
+    : availableSizes[0] ?? "";
+  const customGarmentValid = Boolean(
+    isCustomMode
+      && customGarmentFile
+      && customGarmentTitle.trim().length > 0
+      && customGarmentSizes.length > 0,
+  );
+  const hasSelectedGarment = isCustomMode ? customGarmentValid : Boolean(selectedGarment);
   const submissionUnknown = tryon.status === "submission_unknown";
   const busy = readingPhoto || tryon.status === "uploading" || tryon.status === "processing";
   const locked = busy || submissionUnknown;
   const hasPhoto = Boolean(selectedFile || previewUrl);
-  const canSubmit = Boolean(selectedFile && selectedGarment && selectedSize && consent && onStartTryon && !locked);
+  const canSubmit = Boolean(selectedFile && hasSelectedGarment && selectedSize && consent && onStartTryon && !locked);
   const canCheckStatus = Boolean(submissionUnknown && onCheckStatus && tryon.tryonId);
   const canRetrySameKey = Boolean(
     submissionUnknown
@@ -154,16 +188,53 @@ export function Act3FittingSpace({
     setLocalError(null);
   };
 
+  const toggleCustomSize = (size: string) => {
+    clearPreviousFlow();
+    setCustomGarmentSizes((current) => {
+      if (current.includes(size)) {
+        const next = current.filter((item) => item !== size);
+        if (selectedSizeState === size) setSelectedSizeState(next[0] ?? "");
+        return next;
+      }
+      const next = [...current, size];
+      if (!selectedSizeState) setSelectedSizeState(size);
+      return next;
+    });
+  };
+
+  const handleCustomGarmentFile = (file: File | undefined) => {
+    if (!file) return;
+    clearPreviousFlow();
+    if (!ALLOWED_GARMENT_MIME_TYPES.has(file.type) || file.size > MAX_GARMENT_IMAGE_BYTES) {
+      setCustomGarmentError("Choose a JPEG or PNG garment photo smaller than 4 MB.");
+      setCustomGarmentFile(null);
+      return;
+    }
+    setCustomGarmentError(null);
+    setCustomGarmentFile(file);
+  };
+
   const submit = async () => {
-    if (!selectedFile || !selectedGarment || !selectedSize || !consent || !onStartTryon) return;
+    if (!selectedFile || !hasSelectedGarment || !selectedSize || !consent || !onStartTryon) return;
     setReadingPhoto(true);
     setPreviousResultCleared(false);
     setLocalError(null);
     try {
       const imageBase64 = await fileToBase64(selectedFile);
+      const customGarment: CustomGarmentUploadInput | null = isCustomMode && customGarmentFile
+        ? {
+            file: customGarmentFile,
+            title: customGarmentTitle.trim(),
+            sizes: customGarmentSizes,
+            ...(customGarmentBrand.trim() ? { brand: customGarmentBrand.trim() } : {}),
+            ...(customGarmentCategory.trim() ? { category: customGarmentCategory.trim() } : {}),
+            ...(customGarmentStyleTag.trim() ? { style_tag: customGarmentStyleTag.trim() } : {}),
+          }
+        : null;
       await onStartTryon({
         imageBase64,
-        garment: selectedGarment,
+        garment: isCustomMode ? null : selectedGarment,
+        customGarment,
         selectedSize,
         consent: true,
         fileName: selectedFile.name,
@@ -208,37 +279,207 @@ export function Act3FittingSpace({
 
           <fieldset disabled={locked} style={{ border: 0, padding: 0, margin: "0 0 1.25rem" }}>
             <legend className="privacy-line">CHOOSE YOUR GARMENT</legend>
-            {garmentsLoading ? <p role="status">LOADING THE GARMENT CATALOGUE…</p> : null}
-            {garmentsError ? <p role="alert">The garment catalogue is unavailable. Please reload and try again.</p> : null}
-            <div style={{ display: "flex", flexWrap: "wrap", gap: "0.55rem" }}>
-              {garments.map((garment) => (
-                <button
-                  key={garment.garment_id}
-                  type="button"
-                  aria-pressed={selectedGarment?.garment_id === garment.garment_id}
-                  style={pillStyle(selectedGarment?.garment_id === garment.garment_id)}
-                  onClick={() => {
-                    clearPreviousFlow();
-                    setSelectedGarmentId(garment.garment_id);
-                    setSelectedSizeState(garment.sizes[0] ?? "");
-                  }}
-                >
-                  <img
-                    src={garment.image_url ?? "/editorial/tshirt-front.webp"}
-                    alt=""
-                    style={{ display: "block", width: "100%", maxWidth: "7rem", aspectRatio: "4 / 5", objectFit: "cover", marginBottom: "0.5rem" }}
-                  />
-                  {garment.title}{garment.style_tag ? <small style={{ display: "block", marginTop: "0.25rem" }}>{garment.style_tag}</small> : null}
-                </button>
-              ))}
+            <div style={{ display: "flex", flexWrap: "wrap", gap: "0.55rem", marginBottom: "0.75rem" }}>
+              <button
+                type="button"
+                aria-pressed={!isCustomMode}
+                style={pillStyle(!isCustomMode)}
+                onClick={() => {
+                  clearPreviousFlow();
+                  setGarmentMode("catalogue");
+                  const first = garments.find((g) => g.garment_id === selectedGarmentId) ?? garments[0];
+                  if (first) setSelectedSizeState(first.sizes[0] ?? "");
+                }}
+              >
+                CATALOGUE GARMENTS
+              </button>
+              <button
+                type="button"
+                aria-pressed={isCustomMode}
+                style={pillStyle(isCustomMode)}
+                onClick={() => {
+                  clearPreviousFlow();
+                  setGarmentMode("custom");
+                  if (!customGarmentSizes.includes(selectedSizeState)) {
+                    setSelectedSizeState(customGarmentSizes[0] ?? "");
+                  }
+                }}
+              >
+                ADD GARMENT +
+              </button>
             </div>
+
+            {isCustomMode ? (
+              <div style={{ display: "grid", gap: "0.75rem", maxWidth: "26rem" }}>
+                <label className={`upload-button${locked ? " is-busy" : ""}`}>
+                  <input
+                    type="file"
+                    accept="image/jpeg,image/png"
+                    disabled={locked}
+                    aria-label="Upload garment photo"
+                    onChange={(event) => {
+                      handleCustomGarmentFile(event.currentTarget.files?.[0]);
+                      event.currentTarget.value = "";
+                    }}
+                  />
+                  <span>{customGarmentFile ? "REPLACE GARMENT PHOTO" : "UPLOAD GARMENT PHOTO"}</span>
+                  <b aria-hidden="true">↗</b>
+                </label>
+                {customGarmentPreviewUrl ? (
+                  <div style={{ display: "flex", alignItems: "center", gap: "0.75rem" }}>
+                    <img
+                      src={customGarmentPreviewUrl}
+                      alt="Uploaded garment preview"
+                      style={{ width: "4.5rem", height: "5.5rem", objectFit: "cover", border: "1px solid currentColor" }}
+                    />
+                    <div style={{ display: "grid", gap: "0.35rem" }}>
+                      <small>{customGarmentFile?.name}</small>
+                      <button
+                        type="button"
+                        style={pillStyle(false)}
+                        onClick={() => {
+                          clearPreviousFlow();
+                          setCustomGarmentFile(null);
+                          setCustomGarmentError(null);
+                        }}
+                      >
+                        REMOVE PHOTO
+                      </button>
+                    </div>
+                  </div>
+                ) : null}
+                {customGarmentError ? <p role="alert">{customGarmentError}</p> : null}
+                <label style={{ display: "grid", gap: "0.25rem", fontSize: "0.72rem", letterSpacing: "0.08em" }}>
+                  <span>GARMENT NAME *</span>
+                  <input
+                    type="text"
+                    required
+                    maxLength={120}
+                    value={customGarmentTitle}
+                    onChange={(event) => { clearPreviousFlow(); setCustomGarmentTitle(event.currentTarget.value); }}
+                    placeholder="e.g., Navy Linen Shirt"
+                    style={{ border: "1px solid currentColor", background: "transparent", color: "inherit", padding: "0.55rem 0.7rem", font: "inherit" }}
+                  />
+                </label>
+                <div>
+                  <span style={{ display: "block", fontSize: "0.72rem", letterSpacing: "0.08em", marginBottom: "0.35rem" }}>
+                    AVAILABLE SIZES *
+                  </span>
+                  <div style={{ display: "flex", flexWrap: "wrap", gap: "0.4rem" }}>
+                    {DEFAULT_CUSTOM_SIZES.map((size) => (
+                      <button
+                        key={size}
+                        type="button"
+                        aria-label={`Toggle available size ${size}`}
+                        aria-pressed={customGarmentSizes.includes(size)}
+                        style={pillStyle(customGarmentSizes.includes(size))}
+                        onClick={() => toggleCustomSize(size)}
+                      >
+                        {size}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+                {customGarmentSizes.length > 0 ? (
+                  <div>
+                    <span style={{ display: "block", fontSize: "0.72rem", letterSpacing: "0.08em", marginBottom: "0.35rem" }}>
+                      YOUR FITTING SIZE *
+                    </span>
+                    <div style={{ display: "flex", flexWrap: "wrap", gap: "0.4rem" }}>
+                      {customGarmentSizes.map((size) => (
+                        <button
+                          key={size}
+                          type="button"
+                          aria-label={`Select fitting size ${size}`}
+                          aria-pressed={selectedSize === size}
+                          style={pillStyle(selectedSize === size)}
+                          onClick={() => {
+                            clearPreviousFlow();
+                            setSelectedSizeState(size);
+                          }}
+                        >
+                          {size}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                ) : (
+                  <small role="status">Select at least one available size to continue.</small>
+                )}
+                <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "0.55rem" }}>
+                  <label style={{ display: "grid", gap: "0.25rem", fontSize: "0.72rem", letterSpacing: "0.08em" }}>
+                    <span>BRAND (OPTIONAL)</span>
+                    <input
+                      type="text"
+                      maxLength={120}
+                      value={customGarmentBrand}
+                      onChange={(event) => { clearPreviousFlow(); setCustomGarmentBrand(event.currentTarget.value); }}
+                      placeholder="e.g., Studio"
+                      style={{ border: "1px solid currentColor", background: "transparent", color: "inherit", padding: "0.5rem 0.65rem", font: "inherit" }}
+                    />
+                  </label>
+                  <label style={{ display: "grid", gap: "0.25rem", fontSize: "0.72rem", letterSpacing: "0.08em" }}>
+                    <span>CATEGORY (OPTIONAL)</span>
+                    <input
+                      type="text"
+                      maxLength={80}
+                      value={customGarmentCategory}
+                      onChange={(event) => { clearPreviousFlow(); setCustomGarmentCategory(event.currentTarget.value); }}
+                      placeholder="e.g., Shirt"
+                      style={{ border: "1px solid currentColor", background: "transparent", color: "inherit", padding: "0.5rem 0.65rem", font: "inherit" }}
+                    />
+                  </label>
+                </div>
+                <label style={{ display: "grid", gap: "0.25rem", fontSize: "0.72rem", letterSpacing: "0.08em" }}>
+                  <span>STYLE DESCRIPTION (OPTIONAL)</span>
+                  <input
+                    type="text"
+                    maxLength={120}
+                    value={customGarmentStyleTag}
+                    onChange={(event) => { clearPreviousFlow(); setCustomGarmentStyleTag(event.currentTarget.value); }}
+                    placeholder="e.g., Relaxed fit"
+                    style={{ border: "1px solid currentColor", background: "transparent", color: "inherit", padding: "0.5rem 0.65rem", font: "inherit" }}
+                  />
+                </label>
+                <small style={{ fontSize: "0.68rem", opacity: 0.8 }}>
+                  Uploaded garments are scoped to this session only (JPEG/PNG, max 4 MB).
+                </small>
+              </div>
+            ) : (
+              <>
+                {garmentsLoading ? <p role="status">LOADING THE GARMENT CATALOGUE…</p> : null}
+                {garmentsError ? <p role="alert">The garment catalogue is unavailable. Please reload and try again.</p> : null}
+                <div style={{ display: "flex", flexWrap: "wrap", gap: "0.55rem" }}>
+                  {garments.map((garment) => (
+                    <button
+                      key={garment.garment_id}
+                      type="button"
+                      aria-pressed={selectedGarment?.garment_id === garment.garment_id}
+                      style={pillStyle(selectedGarment?.garment_id === garment.garment_id)}
+                      onClick={() => {
+                        clearPreviousFlow();
+                        setSelectedGarmentId(garment.garment_id);
+                        setSelectedSizeState(garment.sizes[0] ?? "");
+                      }}
+                    >
+                      <img
+                        src={garment.image_url ?? "/editorial/tshirt-front.webp"}
+                        alt=""
+                        style={{ display: "block", width: "100%", maxWidth: "7rem", aspectRatio: "4 / 5", objectFit: "cover", marginBottom: "0.5rem" }}
+                      />
+                      {garment.title}{garment.style_tag ? <small style={{ display: "block", marginTop: "0.25rem" }}>{garment.style_tag}</small> : null}
+                    </button>
+                  ))}
+                </div>
+              </>
+            )}
           </fieldset>
 
-          {selectedGarment ? (
+          {availableSizes.length > 0 ? (
             <fieldset disabled={locked} style={{ border: 0, padding: 0, margin: "0 0 1.25rem" }}>
               <legend className="privacy-line">SELECT YOUR SIZE</legend>
               <div style={{ display: "flex", flexWrap: "wrap", gap: "0.45rem" }}>
-                {selectedGarment.sizes.map((size) => (
+                {availableSizes.map((size) => (
                   <button
                     key={size}
                     type="button"
@@ -264,15 +505,15 @@ export function Act3FittingSpace({
           <label className={`upload-button${locked ? " is-busy" : ""}`} data-cursor-label="ADD YOUR PHOTO" data-magnetic>
             <input
               type="file"
-              accept="image/*"
+              accept="image/jpeg,image/png"
               disabled={locked}
               onChange={(event) => {
                 const file = event.currentTarget.files?.[0];
                 if (file) {
                   clearPreviousFlow();
                   setConsent(false);
-                  if (!file.type.startsWith("image/") || file.size > MAX_IMAGE_BYTES) {
-                    setLocalError("Choose a valid image smaller than 10 MB.");
+                  if (!ALLOWED_PERSON_MIME_TYPES.has(file.type) || file.size > MAX_IMAGE_BYTES) {
+                    setLocalError("Choose a JPEG or PNG person photo smaller than 4 MB.");
                     setSelectedFile(null);
                   } else {
                     setLocalError(null);
@@ -298,7 +539,7 @@ export function Act3FittingSpace({
               }}
               style={{ marginTop: "0.2rem" }}
             />
-            <span>I consent to AI try-on generation using my photo for this session only.</span>
+            <span>I consent to AI try-on generation by sending my photo and selected garment image to the AI try-on provider for this session only.</span>
           </label>
           <button type="button" className="concierge-trigger" disabled={!canSubmit} onClick={submit}>
             {readingPhoto ? "PREPARING PHOTO…" : "CREATE MY FITTING"} <span aria-hidden="true">↗</span>

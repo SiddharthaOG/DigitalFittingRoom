@@ -25,10 +25,35 @@ export interface SessionCreateResponse {
   expires_at: string;
 }
 
+export interface SessionGarmentCreateResponse {
+  session_garment_id: string;
+  session_id: string;
+  title: string;
+  brand?: string | null;
+  category?: string | null;
+  style_tag?: string | null;
+  sizes: string[];
+  size_chart?: GarmentSizeChart | null;
+  created_at: string;
+  expires_at: string;
+}
+
+export interface CustomGarmentUploadInput {
+  file: File;
+  title: string;
+  sizes: string[];
+  brand?: string;
+  category?: string;
+  style_tag?: string;
+  size_chart?: GarmentSizeChart;
+}
+
 export interface TryonCreateRequest {
   session_id: string;
-  garment_id: string;
-  garment_title: string;
+  garment_id?: string;
+  session_garment_id?: string;
+  selected_size?: string;
+  garment_title?: string;
   consent: true;
   idempotency_key: string;
 }
@@ -108,6 +133,7 @@ export interface TryonStatusResponse extends TimingPayload {
   provider_submission_state?: ProviderSubmissionState | null;
   provider_job_confirmed?: boolean | null;
   last_error_code?: string | null;
+  selected_size?: string | null;
 }
 
 export type ApiErrorCode =

@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState } from "react";
-import { createDemoTryon, createSession, createTryon, fetchGarments, getTryon } from "../lib/api";
+import { createDemoTryon, createSession, createTryon, fetchGarments, getTryon, uploadSessionGarment } from "../lib/api";
 import type {
   ApiError,
   ApiErrorCode,
+  CustomGarmentUploadInput,
   FitPayload,
   Garment,
   ProviderSubmissionState,
@@ -24,7 +25,8 @@ export type TryonFlowStatus =
 
 export interface StartTryonInput {
   imageBase64: string;
-  garment: Garment;
+  garment?: Garment | null;
+  customGarment?: CustomGarmentUploadInput | null;
   selectedSize: string;
   consent: true;
   fileName?: string;
@@ -33,6 +35,8 @@ export interface StartTryonInput {
 interface TryonAttempt extends StartTryonInput {
   idempotencyKey: string;
   sessionId: string | null;
+  sessionGarmentId: string | null;
+  sessionGarmentTitle: string | null;
   tryonId: string | null;
   submissionSent: boolean;
 }
@@ -356,15 +360,40 @@ function useTryonImplementation(onReveal?: () => void) {
       }
       if (!sessionId) throw { error: "The fitting session is unavailable.", code: "validation" } satisfies ApiError;
 
+      let sessionGarmentId = attempt.sessionGarmentId;
+      let sessionGarmentTitle = attempt.sessionGarmentTitle;
+      if (attempt.customGarment && !sessionGarmentId) {
+        setState((current) => ({ ...current, stage: "preparing_submission", sessionId }));
+        const uploaded = await uploadSessionGarment(sessionId, attempt.customGarment, controller.signal);
+        if (operationRef.current !== operation) return;
+        sessionGarmentId = uploaded.session_garment_id;
+        sessionGarmentTitle = uploaded.title;
+        attempt.sessionGarmentId = sessionGarmentId;
+        attempt.sessionGarmentTitle = sessionGarmentTitle;
+      }
+
       setState((current) => ({ ...current, stage: "submitting_provider", sessionId }));
       attempt.submissionSent = true;
-      const tryon = await createTryon({
-        session_id: sessionId,
-        garment_id: attempt.garment.garment_id,
-        garment_title: attempt.garment.title,
-        consent: true,
-        idempotency_key: attempt.idempotencyKey,
-      }, controller.signal);
+      const tryon = await createTryon(
+        sessionGarmentId
+          ? {
+              session_id: sessionId,
+              session_garment_id: sessionGarmentId,
+              selected_size: attempt.selectedSize,
+              garment_title: sessionGarmentTitle ?? attempt.customGarment?.title,
+              consent: true,
+              idempotency_key: attempt.idempotencyKey,
+            }
+          : {
+              session_id: sessionId,
+              garment_id: attempt.garment?.garment_id ?? "",
+              selected_size: attempt.selectedSize,
+              garment_title: attempt.garment?.title ?? "",
+              consent: true,
+              idempotency_key: attempt.idempotencyKey,
+            },
+        controller.signal,
+      );
       if (operationRef.current !== operation) return;
       attempt.tryonId = tryon.tryon_id;
 
@@ -431,12 +460,16 @@ function useTryonImplementation(onReveal?: () => void) {
   };
 
   const startTryon = async (input: StartTryonInput | File) => {
-    if (!(input instanceof File) && input.consent === true && input.garment?.garment_id) {
+    const hasCatalogueGarment = !(input instanceof File) && Boolean(input.garment?.garment_id);
+    const hasCustomGarment = !(input instanceof File) && Boolean(input.customGarment);
+    if (!(input instanceof File) && input.consent === true && (hasCatalogueGarment !== hasCustomGarment)) {
       lastModeRef.current = "manual";
       const attempt: TryonAttempt = {
         ...input,
         idempotencyKey: crypto.randomUUID(),
         sessionId: null,
+        sessionGarmentId: null,
+        sessionGarmentTitle: null,
         tryonId: null,
         submissionSent: false,
       };
@@ -633,6 +666,7 @@ function useTryonImplementation(onReveal?: () => void) {
     await startTryon({
       imageBase64: previous.imageBase64,
       garment: previous.garment,
+      customGarment: previous.customGarment,
       selectedSize: previous.selectedSize,
       consent: true,
       fileName: previous.fileName,

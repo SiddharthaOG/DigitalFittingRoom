@@ -1,10 +1,12 @@
 import type {
   ApiError,
   ApiErrorCode,
+  CustomGarmentUploadInput,
   DemoTryonResponse,
   Garment,
   SessionCreateRequest,
   SessionCreateResponse,
+  SessionGarmentCreateResponse,
   TryOnCreateRequest,
   TryOnCreateResponse,
   TryOnStatusResponse,
@@ -44,12 +46,13 @@ function structuredError(error: string, code: ApiErrorCode, status?: number, bac
 }
 
 async function request<TResponse>(path: string, init?: RequestInit): Promise<TResponse> {
+  const isFormData = typeof FormData !== "undefined" && init?.body instanceof FormData;
   let response: Response;
   try {
     response = await fetch(`${API_BASE_URL}${path}`, {
       ...init,
       headers: {
-        ...(init?.body ? { "Content-Type": "application/json" } : {}),
+        ...(init?.body && !isFormData ? { "Content-Type": "application/json" } : {}),
         ...init?.headers,
       },
     });
@@ -92,6 +95,39 @@ export function createSession(
     body: JSON.stringify(payload),
     signal,
   });
+}
+
+export function uploadSessionGarment(
+  sessionId: string,
+  input: CustomGarmentUploadInput,
+  signal?: AbortSignal,
+): Promise<SessionGarmentCreateResponse> {
+  const formData = new FormData();
+  formData.append("file", input.file, input.file.name);
+  formData.append("title", input.title.trim());
+  formData.append("sizes", JSON.stringify(input.sizes));
+  if (input.brand?.trim()) formData.append("brand", input.brand.trim());
+  if (input.category?.trim()) formData.append("category", input.category.trim());
+  if (input.style_tag?.trim()) formData.append("style_tag", input.style_tag.trim());
+  if (input.size_chart) formData.append("size_chart", JSON.stringify(input.size_chart));
+  return request<SessionGarmentCreateResponse>(
+    `/sessions/${encodeURIComponent(sessionId)}/garments`,
+    {
+      method: "POST",
+      body: formData,
+      signal,
+    },
+  );
+}
+
+export function fetchSessionGarments(
+  sessionId: string,
+  signal?: AbortSignal,
+): Promise<SessionGarmentCreateResponse[]> {
+  return request<SessionGarmentCreateResponse[]>(
+    `/sessions/${encodeURIComponent(sessionId)}/garments`,
+    { signal },
+  );
 }
 
 export function createTryon(request: TryonCreateRequest, signal?: AbortSignal): Promise<TryonCreateResponse>;
