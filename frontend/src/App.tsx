@@ -3,6 +3,7 @@ import { Act2DigitalHuman } from "./components/Act2DigitalHuman";
 import { Act3FittingSpace } from "./components/Act3FittingSpace";
 import { ClosingFooter } from "./components/ClosingFooter";
 import { CustomCursor } from "./components/CustomCursor";
+import { EditorialContourCanvas } from "./components/EditorialContourCanvas";
 import { GarmentView } from "./components/GarmentView";
 import { HeroAct1 } from "./components/HeroAct1";
 import { Loader } from "./components/Loader";
@@ -67,6 +68,7 @@ export default function App() {
         inert={loaderVisible}
       >
       <CustomCursor />
+      <EditorialContourCanvas reducedMotion={reducedMotion} />
       <GarmentView
         heroViewportRef={heroViewportRef}
         bodyViewportRef={bodyViewportRef}

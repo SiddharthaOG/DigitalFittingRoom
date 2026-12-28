@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState, type CSSProperties } from "react";
 import type { StartTryonInput, TryonFlowState } from "../hooks/useTryon";
 import type { CustomGarmentUploadInput, FitZone, Garment } from "../types/api";
 import { FitConciergePanel } from "./FitConciergePanel";
+import { FittingReceipt } from "./FittingReceipt";
 
 const MAX_IMAGE_BYTES = 4 * 1024 * 1024;
 const MAX_GARMENT_IMAGE_BYTES = 4 * 1024 * 1024;
@@ -653,6 +654,19 @@ export function Act3FittingSpace({
           </div>
         </div>
       </div>
+      {resultVisible ? (
+        <div className="studio-receipt-wrap">
+          <FittingReceipt
+            garmentName={selectedGarment?.title || selectedGarment?.garment_id || "Selected Garment"}
+            size={selectedSize}
+            fitScore={tryon.fit?.overall_score ?? tryon.fitScore}
+            confidence={tryon.fit?.confidence}
+            referenceId={tryon.sessionId}
+            durationMs={tryon.timing?.poll_total_ms}
+            isDemoResult={isDemoResult}
+          />
+        </div>
+      ) : null}
     </section>
     {conciergeOpen ? <FitConciergePanel {...conciergeProps} onClose={closeConcierge} /> : null}
     </>
