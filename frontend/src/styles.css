@@ -1106,3 +1106,547 @@ html.is-scroll-locked, html.is-scroll-locked body { overflow: hidden; }
   .studio-preview > .studio-preview__result { height: 320px; }
   .visual-caption .swatch-dock .swatch { width: 46px; min-width: 46px; height: 46px; min-height: 46px; }
 }
+
+/* ==========================================================================
+   Editorial SDF Contour Ribbons + Slanted Hairlines (global WebGL layer)
+   ========================================================================== */
+.editorial-contour-canvas {
+  position: fixed;
+  inset: 0;
+  z-index: 1;
+  width: 100%;
+  height: 100%;
+  display: block;
+  pointer-events: none;
+  mix-blend-mode: multiply;
+  opacity: 0.92;
+}
+@media (prefers-reduced-motion: reduce) {
+  .editorial-contour-canvas {
+    opacity: 0.65;
+  }
+}
+
+/* ==========================================================================
+   Process View Toggle + Interactive Atelier Dossier Deck
+   ========================================================================== */
+.process-intro__aside {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 1.25rem;
+}
+.process-view-toggle {
+  display: inline-flex;
+  border: 1px solid var(--ink);
+  background: var(--paper-light);
+}
+.process-view-toggle button {
+  min-height: 44px;
+  border: 0;
+  background: transparent;
+  color: var(--ink-soft);
+  padding: 0.58rem 0.95rem;
+  font: 600 0.56rem var(--mono);
+  letter-spacing: 0.14em;
+  transition: background 0.25s ease, color 0.25s ease;
+}
+.process-view-toggle button + button {
+  border-left: 1px solid var(--line);
+}
+.process-view-toggle button.is-active {
+  background: var(--ink);
+  color: var(--paper-light);
+}
+.process-view-toggle button:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
+.atelier-deck-wrap {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 1.5rem;
+  padding: 1.5rem 0 0.5rem;
+}
+.atelier-folder {
+  position: relative;
+  width: min(100%, 760px);
+  min-height: 410px;
+  padding: 3.2rem 1.25rem 2.2rem;
+  perspective: 1200px;
+  border: 1px solid var(--line);
+  background:
+    linear-gradient(180deg, rgba(246, 243, 237, 0.72), rgba(226, 221, 211, 0.9));
+  overflow: hidden;
+}
+.atelier-folder__back {
+  position: relative;
+  margin: 0 auto;
+  width: min(92%, 560px);
+  height: 290px;
+  border: 1px solid rgba(36, 35, 31, 0.22);
+  background: linear-gradient(145deg, #2d2a25, #1e1c18);
+  box-shadow: 0 26px 54px rgba(36, 35, 31, 0.16);
+}
+.atelier-folder__tab {
+  position: absolute;
+  top: -1.65rem;
+  right: 0;
+  padding: 0.42rem 0.9rem;
+  border: 1px solid rgba(36, 35, 31, 0.22);
+  border-bottom: 0;
+  background: var(--accent);
+  color: var(--paper-light);
+  font: 600 0.52rem var(--mono);
+  letter-spacing: 0.14em;
+}
+.atelier-folder__sheets {
+  position: absolute;
+  inset: 2.3rem 0 0;
+  pointer-events: none;
+}
+.atelier-sheet {
+  position: absolute;
+  top: 2rem;
+  left: 50%;
+  width: min(76vw, 240px);
+  min-height: 280px;
+  padding: 1.05rem 1.1rem 1rem;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 0.75rem;
+  text-align: left;
+  pointer-events: auto;
+  border: 1px solid rgba(36, 35, 31, 0.24);
+  background: var(--paper-light);
+  color: var(--ink);
+  box-shadow: 6px 8px 0 rgba(36, 35, 31, 0.08), 0 18px 34px rgba(36, 35, 31, 0.14);
+  transition: transform 0.55s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.35s ease, border-color 0.25s ease;
+  cursor: grab;
+  touch-action: none;
+}
+.atelier-sheet.is-dragging {
+  transition: none;
+  cursor: grabbing;
+  box-shadow: 10px 14px 0 rgba(141, 61, 53, 0.14), 0 28px 46px rgba(36, 35, 31, 0.22);
+}
+.atelier-sheet.is-active {
+  border-color: var(--ink);
+  box-shadow: 8px 10px 0 rgba(36, 35, 31, 0.12), 0 24px 44px rgba(36, 35, 31, 0.18);
+}
+.atelier-sheet:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.atelier-sheet__bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding-bottom: 0.55rem;
+  border-bottom: 1px solid var(--line);
+  font: 600 0.52rem var(--mono);
+  letter-spacing: 0.14em;
+}
+.atelier-sheet__bar strong {
+  color: var(--accent);
+}
+.atelier-sheet__file {
+  font: 500 0.5rem var(--mono);
+  letter-spacing: 0.12em;
+  color: var(--muted);
+}
+.atelier-sheet__heading {
+  font: 500 1.65rem/0.98 var(--serif);
+  letter-spacing: -0.03em;
+}
+.atelier-sheet__copy {
+  font: 400 0.78rem/1.55 var(--sans);
+  color: var(--ink-soft);
+}
+.atelier-sheet__foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding-top: 0.6rem;
+  border-top: 1px dashed var(--line);
+  font: 600 0.48rem var(--mono);
+  letter-spacing: 0.12em;
+  color: var(--accent);
+}
+.atelier-folder__pocket {
+  position: relative;
+  z-index: 12;
+  margin: -5.4rem auto 0;
+  width: min(94%, 580px);
+  padding: 1.05rem 1.25rem;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 0.5rem 1rem;
+  border: 1px solid rgba(246, 243, 237, 0.28);
+  background: rgba(36, 35, 31, 0.62);
+  backdrop-filter: blur(12px);
+  color: var(--paper-light);
+  font: 500 0.5rem var(--mono);
+  letter-spacing: 0.13em;
+  pointer-events: none;
+}
+.atelier-deck-tabs {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  width: min(100%, 760px);
+  border: 1px solid var(--line);
+  background: var(--paper-light);
+}
+.atelier-deck-tab {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.2rem;
+  padding: 0.85rem 1rem;
+  border: 0;
+  background: transparent;
+  color: var(--ink-soft);
+  text-align: left;
+  transition: background 0.25s ease, color 0.25s ease;
+}
+.atelier-deck-tab + .atelier-deck-tab {
+  border-left: 1px solid var(--line);
+}
+.atelier-deck-tab span {
+  font: 600 0.5rem var(--mono);
+  letter-spacing: 0.14em;
+  color: var(--accent);
+}
+.atelier-deck-tab strong {
+  font: 600 0.62rem var(--display);
+  letter-spacing: 0.08em;
+}
+.atelier-deck-tab.is-active {
+  background: var(--ink);
+  color: var(--paper-light);
+}
+.atelier-deck-tab.is-active span {
+  color: #e2bdb1;
+}
+
+/* Dossier Reader Modal */
+.atelier-modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 160;
+  display: grid;
+  place-items: center;
+  padding: 1.25rem;
+  background: rgba(36, 35, 31, 0.52);
+  backdrop-filter: blur(6px);
+}
+.atelier-modal {
+  width: min(100%, 540px);
+  border: 1px solid var(--ink);
+  background: var(--paper-light);
+  box-shadow: 10px 12px 0 rgba(36, 35, 31, 0.18);
+}
+.atelier-modal__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0.75rem 1.15rem;
+  background: var(--ink);
+  color: var(--paper-light);
+  font: 600 0.54rem var(--mono);
+  letter-spacing: 0.14em;
+}
+.atelier-modal__close {
+  border: 1px solid rgba(246, 243, 237, 0.35);
+  background: transparent;
+  color: var(--paper-light);
+  padding: 0.3rem 0.6rem;
+  font: 600 0.5rem var(--mono);
+  letter-spacing: 0.12em;
+}
+.atelier-modal__body {
+  padding: 1.75rem 1.5rem 1.4rem;
+}
+.atelier-modal__eyebrow {
+  margin: 0 0 0.5rem;
+  color: var(--accent);
+  font: 600 0.56rem var(--mono);
+  letter-spacing: 0.15em;
+}
+.atelier-modal__body h3 {
+  margin: 0;
+  font: 500 clamp(2.1rem, 4vw, 2.9rem)/0.94 var(--serif);
+  letter-spacing: -0.04em;
+}
+.atelier-modal__copy {
+  margin: 0.9rem 0 1.25rem;
+  color: var(--ink-soft);
+  font: 400 0.9rem/1.7 var(--sans);
+}
+.atelier-modal__list {
+  margin: 0 0 1.5rem;
+  padding: 1rem 1.1rem 1rem 2rem;
+  border: 1px solid var(--line);
+  background: var(--paper);
+  color: var(--ink);
+  font: 400 0.82rem/1.65 var(--sans);
+}
+.atelier-modal__list li + li {
+  margin-top: 0.45rem;
+}
+.atelier-modal__actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding-top: 0.9rem;
+  border-top: 1px dashed var(--line);
+}
+.atelier-modal__nav {
+  display: flex;
+  gap: 0.5rem;
+}
+.atelier-modal__nav button {
+  border: 1px solid var(--ink);
+  background: var(--paper);
+  color: var(--ink);
+  padding: 0.48rem 0.85rem;
+  font: 600 0.58rem var(--mono);
+  letter-spacing: 0.1em;
+}
+.atelier-modal__foot {
+  font: 600 0.5rem var(--mono);
+  letter-spacing: 0.14em;
+  color: var(--muted);
+}
+
+/* ==========================================================================
+   Tearable Atelier Fitting Receipt (Act 3 post-fitting ticket)
+   ========================================================================== */
+.studio-receipt-wrap {
+  margin-top: 3.5rem;
+  display: flex;
+  justify-content: center;
+}
+.atelier-receipt {
+  width: min(100%, 360px);
+}
+.atelier-receipt__head {
+  position: relative;
+  z-index: 3;
+  padding: 0.9rem 1.1rem 1rem;
+  border: 1px solid var(--ink);
+  background: linear-gradient(180deg, #2b2824, #1c1a17);
+  color: var(--paper-light);
+  box-shadow: 0 12px 24px rgba(36, 35, 31, 0.18);
+}
+.atelier-receipt__head-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 0.75rem;
+  font: 600 0.54rem var(--mono);
+  letter-spacing: 0.15em;
+}
+.atelier-receipt__led {
+  color: #e2bdb1;
+}
+.atelier-receipt__slot {
+  height: 7px;
+  border-radius: 999px;
+  background: rgba(0, 0, 0, 0.65);
+  box-shadow: inset 0 1px 3px rgba(0, 0, 0, 0.85);
+}
+.atelier-receipt__bay {
+  position: relative;
+  padding: 0 0.7rem 1.5rem;
+}
+.atelier-receipt__paper {
+  position: relative;
+  padding: 1.35rem 1.25rem 1.65rem;
+  border: 1px solid rgba(36, 35, 31, 0.25);
+  border-top: 0;
+  background: var(--paper-light);
+  color: var(--ink);
+  box-shadow: 6px 8px 0 rgba(36, 35, 31, 0.08), 0 16px 32px rgba(36, 35, 31, 0.12);
+  cursor: grab;
+  touch-action: none;
+  animation: receipt-feed 0.65s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+.atelier-receipt__paper.is-dragging {
+  cursor: grabbing;
+  animation: none;
+  box-shadow: 10px 14px 0 rgba(141, 61, 53, 0.14), 0 24px 38px rgba(36, 35, 31, 0.18);
+}
+.atelier-receipt__paper.is-detached {
+  margin-top: 1.15rem;
+  cursor: default;
+  border-top: 1px dashed rgba(36, 35, 31, 0.32);
+  transform: rotate(-2.2deg);
+  animation: receipt-drop 0.5s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+.atelier-receipt__stub {
+  padding: 1rem;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.7rem;
+  border: 1px solid rgba(36, 35, 31, 0.2);
+  border-top: 0;
+  background: var(--paper);
+  font: 600 0.54rem var(--mono);
+  letter-spacing: 0.14em;
+  color: var(--ink-soft);
+}
+.atelier-receipt__stub button {
+  border: 1px solid var(--ink);
+  background: var(--ink);
+  color: var(--paper-light);
+  padding: 0.52rem 1rem;
+  font: 600 0.54rem var(--mono);
+  letter-spacing: 0.12em;
+}
+.atelier-receipt__brand {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.22rem;
+  text-align: center;
+}
+.atelier-receipt__brand strong {
+  font: 700 0.72rem var(--display);
+  letter-spacing: 0.16em;
+}
+.atelier-receipt__brand span {
+  font: 500 0.5rem var(--mono);
+  letter-spacing: 0.14em;
+  color: var(--muted);
+}
+.atelier-receipt__id-box {
+  margin: 1rem 0;
+  padding: 0.8rem 0.75rem;
+  border: 1px solid var(--ink);
+  background: var(--paper);
+  text-align: center;
+}
+.atelier-receipt__id-box span {
+  display: block;
+  font: 600 0.48rem var(--mono);
+  letter-spacing: 0.16em;
+  color: var(--muted);
+}
+.atelier-receipt__id-box strong {
+  display: block;
+  margin-top: 0.25rem;
+  font: 700 1.25rem var(--mono);
+  letter-spacing: 0.1em;
+  color: var(--accent);
+}
+.atelier-receipt__meta {
+  margin: 0;
+  padding: 0.75rem 0;
+  border-top: 1px dashed var(--line);
+  border-bottom: 1px dashed var(--line);
+  display: grid;
+  gap: 0.45rem;
+  font: 500 0.62rem var(--mono);
+}
+.atelier-receipt__meta > div {
+  display: flex;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+.atelier-receipt__meta dt {
+  color: var(--muted);
+  letter-spacing: 0.1em;
+}
+.atelier-receipt__meta dd {
+  margin: 0;
+  font-weight: 600;
+  text-align: right;
+}
+.atelier-receipt__barcode {
+  display: block;
+  width: 100%;
+  height: 40px;
+  margin: 1rem auto 0.25rem;
+  color: var(--ink);
+}
+.atelier-receipt__code {
+  margin: 0 0 1rem;
+  text-align: center;
+  font: 500 0.54rem var(--mono);
+  letter-spacing: 0.18em;
+  color: var(--muted);
+}
+.atelier-receipt__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.55rem;
+}
+.atelier-receipt__tear,
+.atelier-receipt__copy {
+  flex: 1;
+  min-width: 110px;
+  padding: 0.62rem 0.75rem;
+  font: 600 0.56rem var(--mono);
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}
+.atelier-receipt__tear {
+  border: 1px solid var(--ink);
+  background: var(--ink);
+  color: var(--paper-light);
+}
+.atelier-receipt__copy {
+  border: 1px solid var(--ink);
+  background: transparent;
+  color: var(--ink);
+}
+.atelier-receipt__hint {
+  margin: 0.55rem 0 0;
+  text-align: center;
+  font: 500 0.52rem var(--mono);
+  letter-spacing: 0.08em;
+  color: var(--muted);
+}
+.atelier-receipt__edge {
+  position: absolute;
+  left: -1px;
+  right: -1px;
+  bottom: -11px;
+  width: calc(100% + 2px);
+  height: 12px;
+  display: block;
+  filter: drop-shadow(0 2px 1px rgba(36, 35, 31, 0.12));
+}
+
+@keyframes receipt-feed {
+  from { transform: translate3d(0, -18%, 0); opacity: 0.4; }
+  to { transform: translate3d(0, 0, 0); opacity: 1; }
+}
+@keyframes receipt-drop {
+  from { transform: translate3d(0, -18px, 0) rotate(0deg); opacity: 0.75; }
+  to { transform: translate3d(0, 0, 0) rotate(-2.2deg); opacity: 1; }
+}
+
+@media (max-width: 720px) {
+  .atelier-folder { min-height: 365px; padding: 2.6rem 0.5rem 1.4rem; }
+  .atelier-sheet { width: min(74vw, 210px); min-height: 245px; }
+  .atelier-deck-tabs { grid-template-columns: 1fr; }
+  .atelier-deck-tab + .atelier-deck-tab { border-left: 0; border-top: 1px solid var(--line); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .atelier-sheet,
+  .atelier-receipt__paper,
+  .atelier-receipt__paper.is-detached {
+    transition: none !important;
+    animation: none !important;
+  }
+}
