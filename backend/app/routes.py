@@ -1400,11 +1400,11 @@ async def get_tryon(tryon_id: UUID, request: Request) -> TryOnStatusResponse:
             updated = await connection.fetchrow(
                 """
                 UPDATE tryon_results
-                SET provider_status = $2, status = $3, result_url = $4,
+                SET provider_status = $2::text, status = $3, result_url = $4,
                     poll_total_ms = COALESCE(poll_total_ms, 0) + $5,
-                    completed_at = CASE WHEN $2 IN ('completed', 'failed', 'timed_out')
+                    completed_at = CASE WHEN $2::text IN ('completed', 'failed', 'timed_out')
                         THEN NOW() ELSE completed_at END,
-                    end_to_end_ms = CASE WHEN $2 IN ('completed', 'failed', 'timed_out')
+                    end_to_end_ms = CASE WHEN $2::text IN ('completed', 'failed', 'timed_out')
                         THEN GREATEST(0, (EXTRACT(EPOCH FROM (NOW() - created_at)) * 1000)::INTEGER)
                         ELSE end_to_end_ms END,
                     updated_at = NOW()
