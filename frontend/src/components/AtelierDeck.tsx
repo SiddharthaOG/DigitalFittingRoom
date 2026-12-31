@@ -4,6 +4,12 @@ export type AtelierSheet = {
   number: string;
   title: string;
   fileLabel: string;
+  images: readonly {
+    src: string;
+    alt: string;
+    label: string;
+    fit: "contain" | "cover";
+  }[];
   heading: string;
   copy: string;
   details: readonly string[];
@@ -21,7 +27,7 @@ const DRAG_OPEN_THRESHOLD = 68;
  * pointer-drag sheet extraction, and a keyboard-accessible dossier reader.
  */
 export function AtelierDeck({ sheets }: AtelierDeckProps) {
-  const [activeIndex, setActiveIndex] = useState(1);
+  const [activeIndex, setActiveIndex] = useState(0);
   const [openIndex, setOpenIndex] = useState<number | null>(null);
   const [dragState, setDragState] = useState<{ index: number; dx: number; dy: number } | null>(null);
   const dragStartRef = useRef<{ index: number; x: number; y: number; moved: boolean } | null>(null);
@@ -145,6 +151,14 @@ export function AtelierDeck({ sheets }: AtelierDeckProps) {
                   <span>{sheet.title}</span>
                 </span>
                 <span className="atelier-sheet__file">{sheet.fileLabel}</span>
+                <span className="atelier-sheet__images" aria-hidden="true">
+                  {sheet.images.map((image) => (
+                    <span className={`atelier-sheet__image is-${image.fit}`} key={image.src}>
+                      <img src={image.src} alt="" loading="lazy" decoding="async" />
+                      <span>{image.label}</span>
+                    </span>
+                  ))}
+                </span>
                 <strong className="atelier-sheet__heading">{sheet.heading}</strong>
                 <span className="atelier-sheet__copy">{sheet.copy}</span>
                 <span className="atelier-sheet__foot">
@@ -208,6 +222,14 @@ export function AtelierDeck({ sheets }: AtelierDeckProps) {
               <p className="atelier-modal__eyebrow">{openSheet.number} // {openSheet.title}</p>
               <h3 id="atelier-modal-title">{openSheet.heading}</h3>
               <p className="atelier-modal__copy">{openSheet.copy}</p>
+              <div className="atelier-modal__images">
+                {openSheet.images.map((image) => (
+                  <figure className={`atelier-modal__image is-${image.fit}`} key={image.src}>
+                    <img src={image.src} alt={image.alt} loading="lazy" decoding="async" />
+                    <figcaption>{image.label}</figcaption>
+                  </figure>
+                ))}
+              </div>
               <ul className="atelier-modal__list">
                 {openSheet.details.map((item) => (
                   <li key={item}>{item}</li>
