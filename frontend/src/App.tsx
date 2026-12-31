@@ -26,7 +26,6 @@ export default function App() {
   const reducedMotion = useReducedMotion();
   const {
     startTryon,
-    startDemoTryon,
     checkTryonStatus,
     retrySameKey,
     retry,
@@ -88,7 +87,6 @@ export default function App() {
         garmentsLoading={garmentsLoading}
         garmentsError={garmentsError}
         onStartTryon={startTryon}
-        onStartDemoTryon={startDemoTryon}
         onCheckStatus={checkTryonStatus}
         onRetrySameKey={retrySameKey}
         onRetry={retry}

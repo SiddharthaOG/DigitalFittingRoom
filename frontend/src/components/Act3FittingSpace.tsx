@@ -3,6 +3,7 @@ import type { StartTryonInput, TryonFlowState } from "../hooks/useTryon";
 import type { CustomGarmentUploadInput, FitZone, Garment } from "../types/api";
 import { FitConciergePanel } from "./FitConciergePanel";
 import { FittingReceipt } from "./FittingReceipt";
+import { SampleTryOnDemo } from "./SampleTryOnDemo";
 
 const MAX_IMAGE_BYTES = 4 * 1024 * 1024;
 const MAX_GARMENT_IMAGE_BYTES = 4 * 1024 * 1024;
@@ -50,7 +51,6 @@ type Act3FittingSpaceProps = {
   garmentsLoading?: boolean;
   garmentsError?: string | null;
   onStartTryon?: (input: StartTryonInput) => void | Promise<void>;
-  onStartDemoTryon?: () => void | Promise<void>;
   onCheckStatus?: () => void | Promise<void>;
   onRetrySameKey?: () => void | Promise<void>;
   onRetry?: () => void | Promise<void>;
@@ -106,7 +106,6 @@ export function Act3FittingSpace({
   garmentsLoading = false,
   garmentsError,
   onStartTryon,
-  onStartDemoTryon,
   onCheckStatus,
   onRetrySameKey,
   onRetry,
@@ -130,6 +129,7 @@ export function Act3FittingSpace({
   const [localError, setLocalError] = useState<string | null>(null);
   const [readingPhoto, setReadingPhoto] = useState(false);
   const [previousResultCleared, setPreviousResultCleared] = useState(false);
+  const [sampleDemoOpen, setSampleDemoOpen] = useState(false);
   const closeConcierge = useCallback(() => setConciergeOpen(false), []);
 
   useEffect(() => {
@@ -262,21 +262,19 @@ export function Act3FittingSpace({
           <button
             type="button"
             className="concierge-trigger demo-tryon-trigger"
-            disabled={locked || !onStartDemoTryon}
+            disabled={locked}
+            aria-expanded={sampleDemoOpen}
+            aria-controls="sample-demo"
             onClick={() => {
               clearPreviousFlow();
               setPreviousResultCleared(false);
-              const demoGarment = garments[0];
-              if (demoGarment) {
-                setSelectedGarmentId(demoGarment.garment_id);
-                setSelectedSizeState(demoGarment.sizes.includes("S") ? "S" : (demoGarment.sizes[0] ?? ""));
-              }
-              void onStartDemoTryon?.();
+              setSampleDemoOpen((open) => !open);
             }}
           >
-            RUN DEMO TRY-ON <span aria-hidden="true">→</span>
+            {sampleDemoOpen ? "CLOSE SAMPLE DEMO" : "TRY DEMO"} <span aria-hidden="true">→</span>
           </button>
-          <p className="demo-tryon-label">Demo try-on — uses a bundled demo person with pre-granted consent</p>
+          <p className="demo-tryon-label">Choose a fictional model to explore AI-generated sample try-on images.</p>
+          {sampleDemoOpen ? <SampleTryOnDemo /> : null}
 
           <fieldset disabled={locked} style={{ border: 0, padding: 0, margin: "0 0 1.25rem" }}>
             <legend className="privacy-line">CHOOSE YOUR GARMENT</legend>

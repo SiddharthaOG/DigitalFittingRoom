@@ -55,7 +55,7 @@ async function expectSubmissionControlsLocked(page: Page) {
   await expect(page.locator('#studio input[type="file"]')).toBeDisabled();
   await expect(page.getByRole("checkbox", { name: /I consent to AI try-on generation/ })).toBeDisabled();
   await expect(page.getByRole("button", { name: /CREATE MY FITTING/ })).toBeDisabled();
-  await expect(page.getByRole("button", { name: /RUN DEMO TRY-ON/ })).toBeDisabled();
+  await expect(page.getByRole("button", { name: /TRY DEMO/ })).toBeDisabled();
   await expect(page.locator(".upload-button")).toContainText("AWAITING CONFIRMATION");
   await expect(page.locator(".studio-frame-foot")).toContainText("AWAITING CONFIRMATION");
 }
