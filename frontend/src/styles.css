@@ -2064,3 +2064,20 @@ html.is-scroll-locked, html.is-scroll-locked body { overflow: hidden; }
     height: 230px;
   }
 }
+
+.sample-demo__download {
+  display: inline-flex;
+  align-items: center;
+  gap: .3rem;
+  margin: .42rem .55rem .55rem;
+  color: var(--accent);
+  font: 600 .58rem var(--mono);
+  letter-spacing: .035em;
+  text-decoration: underline;
+  text-underline-offset: .2em;
+}
+.sample-demo__download:hover { color: var(--ink); }
+.sample-demo__download:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 3px;
+}
