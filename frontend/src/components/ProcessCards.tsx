@@ -1,10 +1,89 @@
-import { useState } from "react";
 import { AtelierDeck, type AtelierSheet } from "./AtelierDeck";
 
+type ProcessImage = {
+  src: string;
+  alt: string;
+  label: string;
+  fit: "contain" | "cover";
+};
+
+const IMAGE_STUDIES: {
+  discover: readonly ProcessImage[];
+  personalise: readonly ProcessImage[];
+  experience: readonly ProcessImage[];
+} = {
+  discover: [
+    {
+      src: "/demo/male-garment.webp",
+      alt: "Olive green regular-fit T-shirt garment sample",
+      label: "OLIVE / TEE",
+      fit: "contain",
+    },
+    {
+      src: "/demo/female-garment.webp",
+      alt: "Sage green casual top garment sample",
+      label: "SAGE / TOP",
+      fit: "contain",
+    },
+  ],
+  personalise: [
+    {
+      src: "/demo/male-model.webp",
+      alt: "AI-generated male demo model wearing an olive green T-shirt",
+      label: "MALE MODEL",
+      fit: "cover",
+    },
+    {
+      src: "/demo/female-model.webp",
+      alt: "AI-generated female demo model wearing a sage green top",
+      label: "FEMALE MODEL",
+      fit: "cover",
+    },
+  ],
+  experience: [
+    {
+      src: "/demo/male-sample.webp",
+      alt: "AI-generated male sample try-on result",
+      label: "MALE SAMPLE",
+      fit: "cover",
+    },
+    {
+      src: "/demo/female-sample.webp",
+      alt: "AI-generated female sample try-on result",
+      label: "FEMALE SAMPLE",
+      fit: "cover",
+    },
+  ],
+};
+
 const PROCESS_CARDS = [
-  { number: "01", title: "DISCOVER", heading: "Choose your piece.", copy: "Start with the garment you have in mind. Shape, fabric and detail matter.", foot: "THE GARMENT COMES FIRST" },
-  { number: "02", title: "PERSONALISE", heading: "Bring yourself in.", copy: "Add a photo to create a more personal view of the look you are considering.", foot: "YOUR VIEW. YOUR CHOICE." },
-  { number: "03", title: "EXPERIENCE", heading: "See it differently.", copy: "Explore the result with a clearer sense of proportion, presence and possibility.", foot: "MAKE THE DECISION YOURS" },
+  {
+    number: "01",
+    title: "DISCOVER",
+    heading: "Choose your piece.",
+    copy: "Start with the garment you have in mind. Shape, fabric and detail matter.",
+    foot: "THE GARMENT COMES FIRST",
+    images: IMAGE_STUDIES.discover,
+    visual: "garments",
+  },
+  {
+    number: "02",
+    title: "PERSONALISE",
+    heading: "Bring yourself in.",
+    copy: "Add a photo to create a more personal view of the look you are considering.",
+    foot: "YOUR VIEW. YOUR CHOICE.",
+    images: IMAGE_STUDIES.personalise,
+    visual: "models",
+  },
+  {
+    number: "03",
+    title: "EXPERIENCE",
+    heading: "See it differently.",
+    copy: "Explore the result with a clearer sense of proportion, presence and possibility.",
+    foot: "MAKE THE DECISION YOURS",
+    images: IMAGE_STUDIES.experience,
+    visual: "results",
+  },
 ] as const;
 
 const ATELIER_SHEETS: readonly AtelierSheet[] = [
@@ -14,6 +93,7 @@ const ATELIER_SHEETS: readonly AtelierSheet[] = [
     fileLabel: "GARMENT.SPEC",
     heading: "Choose your piece.",
     copy: "Start with the garment you have in mind. Shape, fabric and detail matter.",
+    images: IMAGE_STUDIES.discover,
     details: [
       "Inspect silhouette, neckline drape, and colourway under studio lighting.",
       "Compare reference garment measurements before starting a fitting.",
@@ -27,6 +107,7 @@ const ATELIER_SHEETS: readonly AtelierSheet[] = [
     fileLabel: "PORTRAIT.CFG",
     heading: "Bring yourself in.",
     copy: "Add a photo to create a more personal view of the look you are considering.",
+    images: IMAGE_STUDIES.personalise,
     details: [
       "Local preview stays inside your browser before you consent to generate.",
       "Explicit session-only consent gates every fitting generation request.",
@@ -40,6 +121,7 @@ const ATELIER_SHEETS: readonly AtelierSheet[] = [
     fileLabel: "FIT_NOTE.DOC",
     heading: "See it differently.",
     copy: "Explore the result with a clearer sense of proportion, presence and possibility.",
+    images: IMAGE_STUDIES.experience,
     details: [
       "Review estimated fit score, confidence level, and zone notes side by side.",
       "Detach or copy your atelier fitting ticket as a concise session summary.",
@@ -47,64 +129,76 @@ const ATELIER_SHEETS: readonly AtelierSheet[] = [
     ],
     foot: "MAKE THE DECISION YOURS",
   },
-] as const;
+];
 
-function ProcessDiagram({ index }: { index: number }) {
-  if (index === 0) {
-    return <div className="process-visual process-visual-one" aria-hidden="true"><div className="mini-garment"><img src="/editorial/tshirt-front.webp" alt="" loading="lazy" /></div><span className="orbit orbit-one" /><span className="orbit orbit-two" /></div>;
-  }
-  if (index === 1) {
-    return <div className="process-visual process-visual-two" aria-hidden="true"><div className="portrait-frame"><span className="portrait-head" /><span className="portrait-body" /><span className="portrait-cross" /></div><span className="scan-line" /></div>;
-  }
-  return <div className="process-visual process-visual-three" aria-hidden="true"><div className="fit-orbit"><span>FIT</span><i /><i /><i /></div><span className="fit-caption">A NEW PERSPECTIVE</span></div>;
+function ProcessVisual({
+  images,
+  visual,
+}: {
+  images: readonly ProcessImage[];
+  visual: string;
+}) {
+  return (
+    <div className={`process-visual process-visual--${visual}`}>
+      <div className="process-visual__pair">
+        {images.map((image) => (
+          <figure className="process-visual__figure" key={image.src}>
+            <img src={image.src} alt={image.alt} loading="lazy" decoding="async" />
+            <figcaption>{image.label}</figcaption>
+          </figure>
+        ))}
+      </div>
+    </div>
+  );
 }
 
 export function ProcessCards() {
-  const [view, setView] = useState<"grid" | "deck">("grid");
-
   return (
-    <section className="process-section" id="process" aria-labelledby="process-title">
-      <span id="how-it-works" className="section-anchor" aria-hidden="true" />
-      <div className="section-meta"><span>02 / THE PROCESS</span><span>THREE STEPS. A CLEARER CHOICE.</span></div>
-      <div className="process-intro">
-        <h2 id="process-title"><span className="reveal-mask"><span data-reveal>From possibility</span></span><span className="reveal-mask"><em data-reveal>to personal.</em></span></h2>
-        <div className="process-intro__aside">
-          <p data-fade>Less guesswork. More perspective. A fitting experience designed around the way you actually choose clothes.</p>
-          <div className="process-view-toggle" role="group" aria-label="Process layout view">
-            <button
-              type="button"
-              className={view === "grid" ? "is-active" : undefined}
-              aria-pressed={view === "grid"}
-              onClick={() => setView("grid")}
-            >
-              INDEX GRID
-            </button>
-            <button
-              type="button"
-              className={view === "deck" ? "is-active" : undefined}
-              aria-pressed={view === "deck"}
-              onClick={() => setView("deck")}
-            >
-              ATELIER DECK
-            </button>
+    <>
+      <section className="process-section process-section--atelier" id="process" aria-labelledby="atelier-process-title">
+        <span id="how-it-works" className="section-anchor" aria-hidden="true" />
+        <div className="section-meta">
+          <span>02 / THE ATELIER</span>
+          <span>THREE SHEETS. ONE CONSIDERED PROCESS.</span>
+        </div>
+        <div className="process-intro">
+          <h2 id="atelier-process-title">
+            <span className="reveal-mask"><span data-reveal>A considered</span></span>
+            <span className="reveal-mask"><em data-reveal>process.</em></span>
+          </h2>
+          <div className="process-intro__aside">
+            <p data-fade>Open the fitting dossier. Each sheet follows the journey from the garment you choose to the perspective you take away.</p>
           </div>
         </div>
-      </div>
-      {view === "deck" ? (
         <AtelierDeck sheets={ATELIER_SHEETS} />
-      ) : (
+      </section>
+
+      <section className="process-section process-section--index" id="process-index" aria-labelledby="process-title">
+        <div className="section-meta">
+          <span>03 / THE INDEX DECK</span>
+          <span>THE PROCESS, IN THREE FRAMES.</span>
+        </div>
+        <div className="process-intro">
+          <h2 id="process-title">
+            <span className="reveal-mask"><span data-reveal>From possibility</span></span>
+            <span className="reveal-mask"><em data-reveal>to personal.</em></span>
+          </h2>
+          <div className="process-intro__aside">
+            <p data-fade>Less guesswork. More perspective. A fitting experience designed around the way you actually choose clothes.</p>
+          </div>
+        </div>
         <div className="process-grid">
-          {PROCESS_CARDS.map((card, index) => (
+          {PROCESS_CARDS.map((card) => (
             <article className="process-card" data-card-reveal key={card.number}>
               <div className="process-card-top"><span>{card.number}</span><span>{card.title}</span></div>
-              <ProcessDiagram index={index} />
+              <ProcessVisual images={card.images} visual={card.visual} />
               <h3>{card.heading}</h3>
               <p>{card.copy}</p>
               <span className="process-foot">{card.foot}</span>
             </article>
           ))}
         </div>
-      )}
-    </section>
+      </section>
+    </>
   );
 }
