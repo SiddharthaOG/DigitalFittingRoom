@@ -1,123 +1,129 @@
 # Digital Fitting Room
 
-**An interactive virtual fitting room built around a garment-to-human particle transition.**
+A 3D virtual fitting room web application and job-oriented try-on API designed for apparel shoppers and teams validating online garment fit. It pairs an interactive Three.js garment-to-human particle experience with consent-gated session orchestration, idempotent try-on jobs, and structured fit payloads that stay `insufficient_data` when verified body or garment measurements are absent.
 
-[Live experience](https://digital-fitting-room.vercel.app) · [Backend architecture](docs/backend-architecture.md) · [API contract](docs/api-contract.md) · [Clothsy integration](docs/clothsy-flip-runbook.md)
+[Live Demo](https://digital-fitting-room.vercel.app) · [Repository](https://github.com/SiddharthaOG/DigitalFittingRoom) · [Backend Architecture](docs/backend-architecture.md) · [API Contract](docs/api-contract.md) · [Clothsy Flip Runbook](docs/clothsy-flip-runbook.md)
 
-Digital Fitting Room pairs an editorial 3D garment presentation with a consent-gated fitting workflow. Visitors can explore the garment, run a sample session, or submit a photo-based fitting request.
+## Architecture & Engineering Decisions
 
-## The experience
+### 1. Consent-gated, idempotent B1 job lifecycle
+Try-on requests are decoupled into four explicit steps (`POST /sessions`, `GET /garments`, `POST /tryons`, `GET /tryons/{tryon_id}`). Creating a session or submitting a job requires literal `consent: true` validated server-side. Each manual submission carries a client-generated `idempotency_key`: automatic transport retries reuse the same key and session, while user-initiated retries allocate a new key and session. Reusing a key with a modified payload is rejected as a conflict.
 
-- **3D garment study:** a 50,000-point particle transition with scroll-driven choreography.
-- **Garment catalogue:** browse available garments, sizes and reference measurements.
-- **Sample try-on:** start a session with a bundled synthetic demo person and view the sample result.
-- **Manual fitting:** choose a garment and size, upload a photo, grant session consent and submit a fitting job.
-- **Job tracking:** follow each request through the B1 API.
+### 2. Server-side provider boundary and explicit error taxonomy
+The browser never receives `CLOTHSY_API_KEY` or talks to the external provider directly. `backend/app/clothsy.py` encapsulates provider calls with configurable connect, read, write, and pool timeouts (`4s / 22s / 18s / 4s`), bounded retries (`PROVIDER_MAX_ATTEMPTS=3`, `PROVIDER_MAX_ELAPSED_SECONDS=35`), and typed exceptions (`ProviderRateLimited`, `ProviderTimeout`, `ProviderUnavailable`, `ProviderRejected`, `ProviderMalformedResponse`) mapped cleanly to HTTP status codes (`429`, `504`, `503`, etc.) in `routes.py`. When `USE_MOCK_CLOTHSY=false` without credentials configured, the API returns `503 PROVIDER_NOT_CONFIGURED` rather than silently falling back to mock output.
 
-**Provider note:** Production currently uses the mock Clothsy adapter while upstream provider access is unavailable. The sample image is a preview, not a generated try-on; fit assessment remains `insufficient_data` until verified measurement data is available.
+### 3. Honest fit assessment over fabricated scores
+The database stores reference garment measurements (`backend/seed/garments.sql`) as illustrative catalog metadata. When verified body measurements are unavailable, `GET /tryons/{tryon_id}` returns `fit.status = "insufficient_data"`, `overall_score = null`, and `recommended_size = null` rather than inventing a confidence score or size recommendation.
 
-## Architecture
+### 4. Session-scoped garments and PostgreSQL persistence
+Shoppers can upload temporary custom garments (`JPEG`/`PNG`, capped at `4 MB` in `config.py`) tied to a session via `backend/migrations/0004_session_garments.sql`, reusing the backend image upload path without polluting the public catalog. PostgreSQL connection pooling is managed via `asyncpg`.
 
-The frontend owns the 3D presentation and fitting interface. FastAPI manages consent, sessions, idempotent job submission and status polling. Neon PostgreSQL stores the catalogue and job state. Provider credentials and rendering requests stay behind the backend adapter.
+### 5. Scroll-choreographed 3D + editorial WebGL shell
+The frontend renders two 50,000-point particle systems (`MorphSystem.tsx`) via React Three Fiber, Three.js, and custom GLSL shaders, synchronized with GSAP and Lenis. A secondary shader canvas (`EditorialContourCanvas.tsx`) renders smooth SDF contour ribbons across editorial sections alongside interactive dossier cards (`AtelierDeck.tsx`) and a tearable fitting receipt (`FittingReceipt.tsx`), with reduced-motion guards via `useReducedMotion.ts`.
 
-~~~text
-React + Three.js
-      |
-      | B1 API
-      v
-FastAPI backend
-      |
-      +---- Neon PostgreSQL
-      |
-      +---- Clothsy adapter
-             (mock mode active)
-~~~
+## Tech Stack
 
-Key implementation decisions:
+| Layer | Technology | Version | Responsibility |
+| --- | --- | --- | --- |
+| Frontend | React / React DOM | `^19.0.0` | Component tree, state, and try-on UI |
+| Language / Build | TypeScript / Vite | `~5.9.0` / `^7.0.0` | Type checking and production bundling |
+| 3D / WebGL | Three.js / R3F / Drei | `^0.180.0` / `^9.0.0` / `^10.0.0` | Particle morph, shaders, and editorial contour canvas |
+| Motion | GSAP / Lenis | `^3.15.1` / `^1.3.30` | Scroll-driven transitions and smooth scrolling |
+| Backend | FastAPI / Uvicorn | `>=0.115` / `>=0.30` | B1 API routes, validation, and async serving |
+| Data / HTTP | asyncpg / httpx / Pillow | `>=0.29` / `>=0.27` / `>=10.4` | PostgreSQL pool, provider HTTP client, image checks |
+| Validation / Config | pydantic-settings / python-multipart | `>=2.4` / `>=0.0.12` | Typed env config and multipart uploads |
+| Testing / Lint | pytest / Ruff / ESLint / Playwright | `>=8.0` / `>=0.6` / `^9.0.0` / `^1.66.1` | API unit tests, linting, and browser E2E |
+| Hosting | Vercel / Render / Neon | — | Frontend, API service, and PostgreSQL |
 
-- Manual photo sessions require explicit consent before a request is created.
-- Idempotency keys make retries safe without creating duplicate jobs.
-- The sample flow uses a synthetic person; it does not upload a visitor's photo.
-- The API does not invent a fit score or size recommendation when measurement evidence is missing.
+## Local Development
 
-## Tech stack
+### Prerequisites
 
-| Area | Technology |
-|---|---|
-| Frontend | React, TypeScript, Vite |
-| 3D and motion | Three.js, React Three Fiber, GLSL, GSAP, Lenis |
-| Backend | Python, FastAPI, Pydantic |
-| Database | Neon PostgreSQL |
-| Hosting | Vercel and Render |
+- Python `>=3.12`
+- Node.js and npm
+- A local or test PostgreSQL database
 
-## Run locally
+Keep `USE_MOCK_CLOTHSY=true` during local development unless running an approved sandbox contract check.
 
-### Backend
+### 1. Backend setup
 
-~~~powershell
+```powershell
 cd backend
 python -m venv .venv
 .\.venv\Scripts\Activate.ps1
-pip install -r requirements.txt
+python -m pip install -r requirements.txt
 Copy-Item .env.example .env
-~~~
+# Set DATABASE_URL in backend/.env to your local/test PostgreSQL instance.
+```
 
-Set DATABASE_URL and keep the mock provider enabled in backend/.env, then start the API:
+Required backend variables from `backend/.env.example`: `DATABASE_URL`, `USE_MOCK_CLOTHSY` (default `true`), `CORS_ORIGINS`, and `MOCK_RESULT_URL`. Provider variables (`CLOTHSY_API_KEY`, `CLOTHSY_BASE_URL`) and timeout/retry knobs (`PROVIDER_CONNECT_TIMEOUT_SECONDS`, `PROVIDER_READ_TIMEOUT_SECONDS`, `PROVIDER_WRITE_TIMEOUT_SECONDS`, `PROVIDER_POOL_TIMEOUT_SECONDS`, `PROVIDER_MAX_ATTEMPTS`, `PROVIDER_MAX_ELAPSED_SECONDS`) are only needed for real-provider integration.
 
-~~~powershell
+### 2. Database setup
+
+From the repository root, initialize a fresh database with the canonical schema and seed:
+
+```powershell
+$env:DATABASE_URL = Read-Host "Local/test PostgreSQL connection string"
+psql $env:DATABASE_URL -v ON_ERROR_STOP=1 -f backend/schema.sql
+psql $env:DATABASE_URL -v ON_ERROR_STOP=1 -f backend/seed/garments.sql
+```
+
+For an existing pre-B1 database, apply `backend/migrations/0002_job_oriented_contract.sql` before seeding (do not run `0002` right after `schema.sql`, which already contains the B1 tables). Additional incremental migrations live in `backend/migrations/` (`0003_clothsy_provider_orchestration.sql`, `0004_session_garments.sql`, `0004_session_upload_timing.sql`).
+
+### 3. Start backend and frontend
+
+```powershell
+# Terminal 1 (from backend/)
 uvicorn app.main:app --reload
-~~~
 
-For a fresh database, apply the schema and seed catalogue from backend/:
-
-~~~powershell
-psql $env:DATABASE_URL -v ON_ERROR_STOP=1 -f schema.sql
-psql $env:DATABASE_URL -v ON_ERROR_STOP=1 -f seed/garments.sql
-~~~
-
-### Frontend
-
-In a second terminal:
-
-~~~powershell
-cd frontend
+# Terminal 2 (from frontend/)
 npm ci
-Copy-Item .env.example .env
+Copy-Item .env.example .env   # sets VITE_API_BASE_URL=http://localhost:8000
 npm run dev
-~~~
+```
 
-Open http://localhost:5173 and set VITE_API_BASE_URL to the local API.
+## Testing
 
-## Checks
-
-Backend, from backend/:
-
-~~~powershell
+```powershell
+# Backend (from backend/)
 ruff check app tests
 pytest -q
-~~~
 
-Frontend, from frontend/:
-
-~~~powershell
+# Frontend (from frontend/)
 npm run lint
 npm run build
 npm run test:e2e
-~~~
+```
 
-## Project structure
+- **Backend unit & integration tests (`backend/tests/`):** `test_api.py`, `test_clothsy.py`, `test_cors.py`, `test_health.py`, `test_readiness_scripts.py`, `test_session_garments.py`.
+- **Frontend browser E2E (`frontend/tests/e2e/`):** Chromium desktop (`1440×900`) and mobile (`390×844`) specs covering consent/try-on flow, custom garment upload, demo button, loader recovery, menu overlay, reduced motion, pointer interception, swatches, and visual checks.
+- **CI workflows (`.github/workflows/`):** `backend-ci.yml`, `ci.yml`, and `frontend-e2e.yml`. Documented `main` CI run on 2026-12-18 recorded 26/26 backend pytest tests and 21/21 Playwright tests passing.
+
+## Benchmarks & Engineering Impact
+
+Production currently uses the mock Clothsy adapter while upstream provider access is unavailable. Checked-in development and deployment defaults keep mock mode enabled so local development and CI do not require live provider credentials. Record mock, local sample, and live Clothsy measurements separately.
+
+| Metric | Baseline | Current | Change | Notes / Provenance |
+| --- | --- | --- | --- | --- |
+| Mock demo job end-to-end latency (`POST /demo/tryon` → `done`) | Not benchmarked yet | `6,231 ms` (single sample) | — | Single captured production mock response (`end_to_end_ms`); `upload_ms`, `tryon_ms`, `poll_total_ms` were `null`. Not a p50/p95. |
+| API job creation & polling latency (p50 / p95) | Not benchmarked yet | Not benchmarked yet | — | Run repeated `n >= 30` timed calls for `POST /sessions`, `POST /tryons`, and `GET /tryons/{id}`. |
+| 3D particle morph frame time / FPS (desktop & mobile) | Not benchmarked yet | Not benchmarked yet | — | Profile `MorphSystem.tsx` + `EditorialContourCanvas.tsx` with Chrome DevTools Performance trace. |
+| Initial page load & GLB asset load time | Not benchmarked yet | Not benchmarked yet | — | Measure LCP, bundle size, and GLB transfer/parse times via Lighthouse / Playwright trace. |
+| Fitting workflow completion & error rate (mock vs Clothsy) | Not benchmarked yet | Not benchmarked yet | — | Track completed vs failed/expired jobs separately for mock, local sample, and live Clothsy sandbox modes. |
+
+## Project Structure
 
 | Path | Purpose |
-|---|---|
-| frontend/src/ | React interface, 3D scene and fitting flow |
-| frontend/public/models/ | 3D model assets |
-| frontend/public/editorial/ | Editorial images and sample result asset |
-| backend/app/ | FastAPI routes, provider adapter and application services |
-| backend/migrations/ | Database migrations |
-| backend/tests/ | Backend tests |
-| docs/ | Architecture, API contract and provider runbook |
-| docs/archive/ | Archived demo and submission materials |
-
----
-
-**Digital Fitting Room — visualize the garment-to-human journey.**
+| --- | --- |
+| `frontend/src/components/` | UI acts, `MorphSystem.tsx`, `EditorialContourCanvas.tsx`, `AtelierDeck.tsx`, `FittingReceipt.tsx` |
+| `frontend/src/hooks/` | `useTryon.ts`, `useEditorialMotion.ts`, `useReducedMotion.ts` |
+| `frontend/src/lib/` | API client, concierge helper, palette, scroll store/lock |
+| `frontend/public/models/` | Licensed GLB model assets and notice |
+| `frontend/public/editorial/` | Editorial imagery and labelled mock preview asset |
+| `frontend/tests/e2e/` | Playwright desktop and mobile test specs |
+| `backend/app/` | FastAPI app, config, DB pool, Clothsy client, Pydantic models, routes |
+| `backend/migrations/` | Incremental SQL migrations |
+| `backend/seed/garments.sql` | Illustrative catalog seed and reference size charts |
+| `backend/tests/` | Pytest API, Clothsy, CORS, health, and session-garment tests |
+| `docs/` | API contract, backend architecture, and Clothsy flip runbook |
+| `.github/workflows/` | CI and Playwright E2E workflows |
