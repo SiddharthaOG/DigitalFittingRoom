@@ -234,3 +234,71 @@ test("mobile colour swatches expose 44px touch targets and remain selectable", a
   await swatches.nth(1).click();
   await expect(swatches.nth(1)).toHaveClass(/is-active/);
 });
+
+test("compact mobile Act I keeps the garment frame and colour controls inside the visual", async ({ page }) => {
+  await mockGarments(page);
+  await openExperience(page);
+  await page.evaluate(() => document.fonts.ready);
+
+  for (const size of [{ width: 320, height: 740 }, { width: 360, height: 800 }, { width: 390, height: 844 }, { width: 412, height: 915 }]) {
+    await page.setViewportSize(size);
+    const visual = page.locator(".hero-visual");
+    const visualBox = await visual.boundingBox();
+    expect(visualBox).not.toBeNull();
+    if (!visualBox) continue;
+
+    for (const selector of [".visual-topline", ".visual-stage", ".visual-caption"]) {
+      const box = await visual.locator(selector).boundingBox();
+      expect(box, `${size.width}px ${selector} must have a layout box`).not.toBeNull();
+      if (!box) continue;
+      expect(box.x).toBeGreaterThanOrEqual(visualBox.x - 1);
+      expect(box.x + box.width).toBeLessThanOrEqual(visualBox.x + visualBox.width + 1);
+    }
+
+    const caption = visual.locator(".visual-caption");
+    const captionBox = await caption.boundingBox();
+    const copyBox = await caption.locator(".caption-copy").boundingBox();
+    const dockBox = await caption.locator(".swatch-dock").boundingBox();
+    expect(captionBox).not.toBeNull();
+    expect(copyBox).not.toBeNull();
+    expect(dockBox).not.toBeNull();
+    if (captionBox && copyBox && dockBox) {
+      expect(copyBox.x).toBeGreaterThanOrEqual(captionBox.x - 1);
+      expect(copyBox.x + copyBox.width).toBeLessThanOrEqual(captionBox.x + captionBox.width + 1);
+      expect(dockBox.x + dockBox.width).toBeLessThanOrEqual(captionBox.x + captionBox.width + 1);
+    }
+
+    const swatches = visual.locator(".swatch-dock .swatch:visible");
+    await expect(swatches).toHaveCount(3);
+    for (const swatch of await swatches.all()) {
+      const box = await swatch.boundingBox();
+      expect(box?.width ?? 0).toBeGreaterThanOrEqual(44);
+      expect(box?.height ?? 0).toBeGreaterThanOrEqual(44);
+    }
+    await swatches.nth(1).click();
+    await expect(swatches.nth(1)).toHaveClass(/is-active/);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+  }
+});
+
+test("short landscape Act I keeps its two-column composition within the viewport", async ({ page }) => {
+  await mockGarments(page);
+  await openExperience(page);
+  await page.setViewportSize({ width: 844, height: 390 });
+  await page.evaluate(() => document.fonts.ready);
+
+  const hero = page.locator(".hero-section");
+  const heroBox = await hero.boundingBox();
+  const copyBox = await hero.locator(".hero-copy").boundingBox();
+  const visualBox = await hero.locator(".hero-visual").boundingBox();
+  expect(heroBox).not.toBeNull();
+  expect(copyBox).not.toBeNull();
+  expect(visualBox).not.toBeNull();
+  expect(await hero.evaluate((element) => getComputedStyle(element).display)).toBe("grid");
+  if (heroBox && copyBox && visualBox) {
+    expect(copyBox.x + copyBox.width).toBeLessThanOrEqual(heroBox.x + heroBox.width + 1);
+    expect(visualBox.x + visualBox.width).toBeLessThanOrEqual(heroBox.x + heroBox.width + 1);
+    expect(visualBox.height).toBeGreaterThanOrEqual(420);
+  }
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+});
