@@ -1,0 +1,35 @@
+﻿<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="630" viewBox="0 0 1200 630">
+  <defs>
+    <linearGradient id="paper" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#f3efe7"/><stop offset="1" stop-color="#e4ded2"/></linearGradient>
+    <linearGradient id="cloth" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#78856b"/><stop offset="1" stop-color="#465640"/></linearGradient>
+    <radialGradient id="glow"><stop offset="0" stop-color="#c9c7ad" stop-opacity=".55"/><stop offset="1" stop-color="#c9c7ad" stop-opacity="0"/></radialGradient>
+    <pattern id="grid" width="36" height="36" patternUnits="userSpaceOnUse"><path d="M36 0H0V36" fill="none" stroke="#7c806f" stroke-opacity=".16" stroke-width="1"/></pattern>
+    <filter id="shadow" x="-40%" y="-40%" width="180%" height="180%"><feGaussianBlur stdDeviation="18"/></filter>
+  </defs>
+  <rect width="1200" height="630" fill="url(#paper)"/>
+  <rect x="0" y="0" width="1200" height="630" fill="url(#grid)"/>
+  <circle cx="900" cy="310" r="330" fill="url(#glow)"/>
+  <path d="M64 64H1136" stroke="#252820" stroke-opacity=".38"/>
+  <text x="66" y="48" font-family="Arial, sans-serif" font-size="13" letter-spacing="4" fill="#34372e">DIGITAL FITTING ROOM</text>
+  <text x="1134" y="48" text-anchor="end" font-family="Arial, sans-serif" font-size="12" letter-spacing="3" fill="#68695e">FORM / FABRIC / FEEL</text>
+  <text x="66" y="188" font-family="Arial, sans-serif" font-size="74" font-weight="700" letter-spacing="-3" fill="#252820">CLOTHES</text>
+  <text x="66" y="270" font-family="Georgia, serif" font-size="76" font-style="italic" letter-spacing="-3" fill="#58644e">in context.</text>
+  <path d="M68 310H470" stroke="#252820" stroke-opacity=".42"/>
+  <text x="68" y="354" font-family="Arial, sans-serif" font-size="20" fill="#45483e">Explore garments in 3D. Preview colourways.</text>
+  <text x="68" y="386" font-family="Arial, sans-serif" font-size="20" fill="#45483e">Discover a more considered try-on experience.</text>
+  <text x="68" y="536" font-family="Arial, sans-serif" font-size="12" letter-spacing="3" fill="#65675c">A DIGITAL STUDY IN FIT, FORM &amp; FEELING</text>
+  <text x="68" y="570" font-family="Arial, sans-serif" font-size="11" letter-spacing="2" fill="#77786c">DIGITAL-FITTING-ROOM.VERCEL.APP</text>
+  <ellipse cx="860" cy="530" rx="190" ry="28" fill="#252820" opacity=".2" filter="url(#shadow)"/>
+  <g transform="translate(660 96)">
+    <circle cx="220" cy="215" r="205" fill="none" stroke="#737a67" stroke-opacity=".35" stroke-width="1" stroke-dasharray="2 8"/>
+    <circle cx="220" cy="215" r="170" fill="none" stroke="#737a67" stroke-opacity=".25"/>
+    <path d="M143 58 83 91 26 170l75 52 37-42v194h164V180l37 42 75-52-57-79-60-33c-13 35-40 54-77 54s-64-19-77-54Z" fill="url(#cloth)" stroke="#344132" stroke-width="3" stroke-linejoin="round"/>
+    <path d="M143 58c13 35 40 54 77 54s64-19 77-54" fill="none" stroke="#c5c9b6" stroke-opacity=".8" stroke-width="3"/>
+    <path d="M138 180v194M302 180v194" stroke="#b6c0a8" stroke-opacity=".28"/>
+    <path d="M101 222 26 170M339 222l75-52" stroke="#c6cbb9" stroke-opacity=".5" stroke-width="2"/>
+    <path d="M126 391h188" stroke="#344132" stroke-opacity=".7" stroke-width="2"/>
+    <text x="220" y="430" text-anchor="middle" font-family="Arial, sans-serif" font-size="11" letter-spacing="4" fill="#59614e">OBJECT STUDY / 001</text>
+  </g>
+  <path d="M64 598H1136" stroke="#252820" stroke-opacity=".38"/>
+  <text x="1134" y="620" text-anchor="end" font-family="Arial, sans-serif" font-size="10" letter-spacing="2" fill="#77786c">01 — THE APPROACH</text>
+</svg>
