@@ -1,4 +1,4 @@
-/* Mobile Act I layout overrides for the current two-image process cards. */
+/* Mobile Act I layout overrides for the opening garment study and process cards. */
 @media (max-width: 700px) {
   .process-section--index .process-card {
     min-height: 0;
@@ -51,5 +51,124 @@
   .process-section--index .process-visual__figure figcaption {
     font-size: .35rem;
     letter-spacing: .035em;
+  }
+}
+
+/* M3: keep the Act I garment frame and its colour controls inside narrow viewports. */
+@media (max-width: 700px) {
+  .hero-visual {
+    min-width: 0;
+    width: 100%;
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .hero-visual > .visual-topline,
+  .hero-visual > .visual-stage,
+  .hero-visual > .visual-caption {
+    min-width: 0;
+    width: 100%;
+  }
+
+  .hero-visual > .visual-topline {
+    gap: .35rem;
+    padding-inline: .65rem;
+    font-size: .4rem;
+    letter-spacing: .08em;
+  }
+
+  .visual-topline > span {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .hero-visual > .visual-caption {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    gap: .35rem;
+    padding-inline: .55rem;
+  }
+
+  .visual-caption > .caption-copy {
+    min-width: 0;
+  }
+
+  .visual-caption .caption-label,
+  .visual-caption strong {
+    white-space: normal;
+  }
+
+  .visual-caption .caption-label {
+    font-size: .4rem;
+    letter-spacing: .09em;
+  }
+
+  .visual-caption strong {
+    font-size: 1.05rem;
+    line-height: 1.05;
+  }
+
+  .visual-caption .caption-index,
+  .visual-caption .swatch-selection {
+    display: none;
+  }
+
+  .visual-caption .swatch-dock {
+    min-width: 0;
+    margin-left: 0;
+    gap: .12rem;
+    padding: 0;
+  }
+
+  .visual-caption .swatch-options {
+    gap: .1rem;
+  }
+
+  .visual-caption .swatch-dock .swatch {
+    width: 48px;
+    min-width: 48px;
+    height: 48px;
+    min-height: 48px;
+    flex: 0 0 48px;
+  }
+}
+
+/* Short landscape viewports need a compact two-column opening composition. */
+@media (max-height: 560px) and (min-width: 701px) {
+  .hero-section {
+    min-height: 560px;
+    padding-top: 88px;
+    padding-bottom: 56px;
+  }
+
+  .hero-copy {
+    padding: 1.4rem 1rem .8rem 0;
+  }
+
+  .hero-copy h1 {
+    font-size: clamp(3rem, 6vw, 4.5rem);
+  }
+
+  .hero-description {
+    margin-top: 1rem;
+    font-size: .82rem;
+    line-height: 1.65;
+  }
+
+  .hero-actions {
+    gap: 1rem;
+    margin-top: 1rem;
+  }
+
+  .hero-index {
+    margin-top: 1.4rem;
+  }
+
+  .hero-visual {
+    min-height: 440px;
+    grid-template-rows: 2.25rem minmax(0, 1fr) 5.8rem;
+    margin-top: .5rem;
   }
 }
