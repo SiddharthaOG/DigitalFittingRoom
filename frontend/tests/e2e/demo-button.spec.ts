@@ -1,7 +1,7 @@
 import { expect, test } from "@playwright/test";
 import { mockGarments, openStudio, trackApiRequests } from "./helpers";
 
-test("TRY DEMO opens the two local sample journeys without calling the provider", async ({ page }) => {
+test("TRY DEMO renders the saved Clothsy result and illustrative sample without calling the provider", async ({ page }) => {
   const requests = trackApiRequests(page);
   await mockGarments(page);
   await openStudio(page);
@@ -26,13 +26,32 @@ test("TRY DEMO opens the two local sample journeys without calling the provider"
   await expect(demo.locator("a[href=\"/demo/live-olive-tryon.png\"]")).toHaveAttribute("download", "");
   await expect(demo).toContainText("LIVE PROVIDER RESULT / CLOTHSY");
   await expect(demo).toContainText("returned by a completed Clothsy sandbox try-on");
-  await expect(demo).toContainText("STATIC DEMO ASSET / NO PROVIDER REQUEST ON VIEW");
+  await expect(demo).toContainText("SAVED CLOTHSY RESULT / NO NEW PROVIDER REQUEST");
+  const liveResult = demo.locator(".sample-demo__steps figure:nth-child(3) img");
+  await expect(liveResult).toBeVisible();
+  await liveResult.evaluate((image: HTMLImageElement) => image.decode());
+  const liveDimensions = await liveResult.evaluate((image: HTMLImageElement) => ({
+    width: image.naturalWidth,
+    height: image.naturalHeight,
+  }));
+  expect(liveDimensions.width).toBeGreaterThan(0);
+  expect(liveDimensions.height).toBeGreaterThan(0);
 
   await page.getByRole("button", { name: "Female sample model — sage green casual top" }).click();
   await expect(demo).toContainText("Sage green casual top");
   await expect(demo.getByAltText("Fictional female model wearing a cream casual top")).toHaveAttribute("src", "/demo/female-model.webp");
   await expect(demo.getByAltText("Sage green casual scoop-neck top product image")).toHaveAttribute("src", "/demo/female-garment.webp");
   await expect(demo.getByAltText("Fictional female model wearing the sage green sample top")).toHaveAttribute("src", "/demo/female-sample.webp");
+  await expect(demo).toContainText("ILLUSTRATIVE SAMPLE / NO PROVIDER REQUEST");
+  for (const image of await demo.locator(".sample-demo__steps figure img").all()) {
+    await image.evaluate((element: HTMLImageElement) => element.decode());
+    const dimensions = await image.evaluate((element: HTMLImageElement) => ({
+      width: element.naturalWidth,
+      height: element.naturalHeight,
+    }));
+    expect(dimensions.width).toBeGreaterThan(0);
+    expect(dimensions.height).toBeGreaterThan(0);
+  }
 
   expect(requests.filter((request) => request.method === "POST")).toEqual([]);
   expect(requests.some((request) => request.path === "/demo/tryon")).toBe(false);
