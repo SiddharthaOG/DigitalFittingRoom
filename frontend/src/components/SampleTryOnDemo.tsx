@@ -17,6 +17,7 @@ const SAMPLE_PROFILES = {
     disclosure: "This image was returned by a completed Clothsy sandbox try-on using the generated demo model and the olive green garment shown here. It is a saved result from a real provider request, not a mock render. Viewing or downloading it does not submit another request.",
     garmentDownload: "Download garment",
     resultDownload: "Download live try-on",
+    assetNote: "SAVED CLOTHSY RESULT / NO NEW PROVIDER REQUEST",
   },
   female: {
     label: "FEMALE MODEL",
@@ -32,6 +33,7 @@ const SAMPLE_PROFILES = {
     disclosure: "This female profile is an illustrative sample, not a live Clothsy render. No provider request is made when viewing this sample.",
     garmentDownload: "Download garment",
     resultDownload: "Download sample image",
+    assetNote: "ILLUSTRATIVE SAMPLE / NO PROVIDER REQUEST",
   },
 } as const;
 
@@ -103,7 +105,7 @@ export function SampleTryOnDemo() {
           <div className="sample-demo__disclosure">
             <strong>{selected.disclosureTitle}</strong>
             <p>{selected.disclosure}</p>
-            <small>STATIC DEMO ASSET / NO PROVIDER REQUEST ON VIEW</small>
+            <small>{selected.assetNote}</small>
           </div>
         </div>
       ) : (
