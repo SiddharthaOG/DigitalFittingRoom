@@ -20,9 +20,14 @@ export function Brand({ footer = false }: { footer?: boolean }) {
   );
 }
 
-export function Navbar() {
+export function Navbar({ onMenuOpenChange }: { onMenuOpenChange: (open: boolean) => void }) {
   const navRef = useRef<HTMLElement>(null);
   const [menuOpen, setMenuOpen] = useState(false);
+
+  const updateMenuOpen = (open: boolean) => {
+    setMenuOpen(open);
+    onMenuOpenChange(open);
+  };
 
   useEffect(() => {
     const nav = navRef.current;
@@ -89,12 +94,12 @@ export function Navbar() {
           data-magnetic
           aria-haspopup="dialog"
           aria-expanded={menuOpen}
-          onClick={() => setMenuOpen(true)}
+          onClick={() => updateMenuOpen(true)}
         >
           ENTER THE STUDIO <span aria-hidden="true">↗</span>
         </button>
       </header>
-      {menuOpen ? <IndexMenuOverlay onClose={() => setMenuOpen(false)} /> : null}
+      {menuOpen ? <IndexMenuOverlay onClose={() => updateMenuOpen(false)} /> : null}
     </>
   );
 }

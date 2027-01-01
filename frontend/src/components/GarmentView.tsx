@@ -11,6 +11,7 @@ type GarmentViewProps = {
   bodyViewportRef: RefObject<HTMLDivElement | null>;
   color: string;
   reducedMotion: boolean;
+  isPaused: boolean;
 };
 
 class ModelErrorBoundary extends Component<{ children: ReactNode; label: string; dark?: boolean }, { failed: boolean }> {
@@ -38,7 +39,7 @@ class ModelErrorBoundary extends Component<{ children: ReactNode; label: string;
 
 const MOBILE_VIEW_QUERY = "(max-width: 700px), (pointer: coarse)";
 
-export function GarmentView({ heroViewportRef, bodyViewportRef, color, reducedMotion }: GarmentViewProps) {
+export function GarmentView({ heroViewportRef, bodyViewportRef, color, reducedMotion, isPaused }: GarmentViewProps) {
   const initialColor = useRef(color);
   const [boundedYaw, setBoundedYaw] = useState(() => (
     typeof window !== "undefined" && window.matchMedia(MOBILE_VIEW_QUERY).matches
@@ -86,6 +87,7 @@ export function GarmentView({ heroViewportRef, bodyViewportRef, color, reducedMo
     <div className="story-canvas-layer" aria-hidden="true">
       <Canvas
         className="story-canvas"
+        frameloop={isPaused ? "never" : "always"}
         fallback={(
           <div className="scene-load-fallback scene-load-fallback--webgl" role="status">
             <strong>STATIC STUDY</strong>
