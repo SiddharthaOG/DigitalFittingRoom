@@ -88,16 +88,16 @@ export function SampleTryOnDemo() {
           </div>
           <div className="sample-demo__steps">
             <figure>
-              <img src={selected.modelSrc} alt={selected.modelAlt} loading="lazy" />
+              <img src={selected.modelSrc} alt={selected.modelAlt} loading="eager" />
               <figcaption><span>01</span> SAMPLE MODEL</figcaption>
             </figure>
             <figure>
-              <img src={selected.garmentSrc} alt={selected.garmentAlt} loading="lazy" />
+              <img src={selected.garmentSrc} alt={selected.garmentAlt} loading="eager" />
               <figcaption><span>02</span> SELECTED GARMENT</figcaption>
               <a className="sample-demo__download" href={selected.garmentSrc} download>↓ {selected.garmentDownload}</a>
             </figure>
             <figure>
-              <img src={selected.resultSrc} alt={selected.resultAlt} loading="lazy" />
+              <img src={selected.resultSrc} alt={selected.resultAlt} loading="eager" />
               <figcaption><span>03</span> {selected.resultLabel}</figcaption>
               <a className="sample-demo__download" href={selected.resultSrc} download>↓ {selected.resultDownload}</a>
             </figure>
