@@ -881,7 +881,7 @@ async def ask_fit_concierge(payload: ConciergeAskRequest) -> ConciergeAskRespons
     elif any(term in question for term in ("style", "category", "type")):
         if style_tag:
             answer = (
-                f"{title} is labelled with the style tag “{style_tag}” in the "
+                f'{title} is labelled with the style tag "{style_tag}" in the '
                 f"{source_label} information."
             )
         else:
