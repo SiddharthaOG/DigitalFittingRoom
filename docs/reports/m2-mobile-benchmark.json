@@ -1,0 +1,725 @@
+{
+  "generatedAt": "2027-01-01T10:42:09.882Z",
+  "target": "http://127.0.0.1:5174",
+  "rounds": 3,
+  "note": "Chromium/SwiftShader browser-emulation benchmark. These are repeatable comparative smoke measurements, not physical-device GPU or thermal results.",
+  "summary": [
+    {
+      "profile": "compact-mobile",
+      "runs": 3,
+      "httpStatuses": [
+        200
+      ],
+      "viewportOverflowRuns": 0,
+      "pageErrorRuns": 0,
+      "medianResponseMs": 9,
+      "medianDomContentLoadedMs": 591,
+      "medianGlbTransferBytes": 962484,
+      "medianFrameP95Ms": 83.4,
+      "medianLongTaskCount": 0,
+      "renderers": [
+        "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver)"
+      ]
+    },
+    {
+      "profile": "standard-mobile",
+      "runs": 3,
+      "httpStatuses": [
+        200
+      ],
+      "viewportOverflowRuns": 0,
+      "pageErrorRuns": 0,
+      "medianResponseMs": 8,
+      "medianDomContentLoadedMs": 598,
+      "medianGlbTransferBytes": 962484,
+      "medianFrameP95Ms": 83.4,
+      "medianLongTaskCount": 0,
+      "renderers": [
+        "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver)"
+      ]
+    },
+    {
+      "profile": "large-mobile",
+      "runs": 3,
+      "httpStatuses": [
+        200
+      ],
+      "viewportOverflowRuns": 0,
+      "pageErrorRuns": 0,
+      "medianResponseMs": 10,
+      "medianDomContentLoadedMs": 628,
+      "medianGlbTransferBytes": 962484,
+      "medianFrameP95Ms": 150,
+      "medianLongTaskCount": 0,
+      "renderers": [
+        "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver)"
+      ]
+    },
+    {
+      "profile": "mobile-landscape",
+      "runs": 3,
+      "httpStatuses": [
+        200
+      ],
+      "viewportOverflowRuns": 0,
+      "pageErrorRuns": 0,
+      "medianResponseMs": 14,
+      "medianDomContentLoadedMs": 707,
+      "medianGlbTransferBytes": 962484,
+      "medianFrameP95Ms": 133.4,
+      "medianLongTaskCount": 0,
+      "renderers": [
+        "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver)"
+      ]
+    },
+    {
+      "profile": "desktop",
+      "runs": 3,
+      "httpStatuses": [
+        200
+      ],
+      "viewportOverflowRuns": 0,
+      "pageErrorRuns": 0,
+      "medianResponseMs": 13,
+      "medianDomContentLoadedMs": 884,
+      "medianGlbTransferBytes": 962484,
+      "medianFrameP95Ms": 583.2,
+      "medianLongTaskCount": 0,
+      "renderers": [
+        "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver)"
+      ]
+    }
+  ],
+  "runs": [
+    {
+      "profile": "compact-mobile",
+      "round": 1,
+      "httpStatus": 200,
+      "pageErrors": [],
+      "viewport": {
+        "width": 360,
+        "height": 800,
+        "dpr": 2,
+        "scrollWidth": 360
+      },
+      "navigation": {
+        "responseMs": 20,
+        "domContentLoadedMs": 721,
+        "loadMs": 2201
+      },
+      "glb": [
+        {
+          "path": "/models/garment.glb",
+          "transferBytes": 879096,
+          "durationMs": 89
+        },
+        {
+          "path": "/models/body.glb",
+          "transferBytes": 83388,
+          "durationMs": 68
+        }
+      ],
+      "totalGlbTransferBytes": 962484,
+      "frameIntervalsMs": {
+        "samples": 33,
+        "median": 83.3,
+        "p95": 100,
+        "max": 166.6
+      },
+      "longTasks": {
+        "count": 0,
+        "totalDurationMs": 0
+      },
+      "canvasCount": 2,
+      "webglRenderer": "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver)"
+    },
+    {
+      "profile": "compact-mobile",
+      "round": 2,
+      "httpStatus": 200,
+      "pageErrors": [],
+      "viewport": {
+        "width": 360,
+        "height": 800,
+        "dpr": 2,
+        "scrollWidth": 360
+      },
+      "navigation": {
+        "responseMs": 8,
+        "domContentLoadedMs": 590,
+        "loadMs": 1604
+      },
+      "glb": [
+        {
+          "path": "/models/garment.glb",
+          "transferBytes": 879096,
+          "durationMs": 29
+        },
+        {
+          "path": "/models/body.glb",
+          "transferBytes": 83388,
+          "durationMs": 24
+        }
+      ],
+      "totalGlbTransferBytes": 962484,
+      "frameIntervalsMs": {
+        "samples": 37,
+        "median": 66.7,
+        "p95": 83.4,
+        "max": 100.1
+      },
+      "longTasks": {
+        "count": 0,
+        "totalDurationMs": 0
+      },
+      "canvasCount": 2,
+      "webglRenderer": "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver)"
+    },
+    {
+      "profile": "compact-mobile",
+      "round": 3,
+      "httpStatus": 200,
+      "pageErrors": [],
+      "viewport": {
+        "width": 360,
+        "height": 800,
+        "dpr": 2,
+        "scrollWidth": 360
+      },
+      "navigation": {
+        "responseMs": 9,
+        "domContentLoadedMs": 591,
+        "loadMs": 2244
+      },
+      "glb": [
+        {
+          "path": "/models/garment.glb",
+          "transferBytes": 879096,
+          "durationMs": 39
+        },
+        {
+          "path": "/models/body.glb",
+          "transferBytes": 83388,
+          "durationMs": 37
+        }
+      ],
+      "totalGlbTransferBytes": 962484,
+      "frameIntervalsMs": {
+        "samples": 35,
+        "median": 66.7,
+        "p95": 83.4,
+        "max": 100
+      },
+      "longTasks": {
+        "count": 0,
+        "totalDurationMs": 0
+      },
+      "canvasCount": 2,
+      "webglRenderer": "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver)"
+    },
+    {
+      "profile": "standard-mobile",
+      "round": 1,
+      "httpStatus": 200,
+      "pageErrors": [],
+      "viewport": {
+        "width": 390,
+        "height": 844,
+        "dpr": 2,
+        "scrollWidth": 390
+      },
+      "navigation": {
+        "responseMs": 7,
+        "domContentLoadedMs": 573,
+        "loadMs": 2223
+      },
+      "glb": [
+        {
+          "path": "/models/garment.glb",
+          "transferBytes": 879096,
+          "durationMs": 25
+        },
+        {
+          "path": "/models/body.glb",
+          "transferBytes": 83388,
+          "durationMs": 20
+        }
+      ],
+      "totalGlbTransferBytes": 962484,
+      "frameIntervalsMs": {
+        "samples": 42,
+        "median": 66.6,
+        "p95": 83.4,
+        "max": 100
+      },
+      "longTasks": {
+        "count": 0,
+        "totalDurationMs": 0
+      },
+      "canvasCount": 2,
+      "webglRenderer": "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver)"
+    },
+    {
+      "profile": "standard-mobile",
+      "round": 2,
+      "httpStatus": 200,
+      "pageErrors": [],
+      "viewport": {
+        "width": 390,
+        "height": 844,
+        "dpr": 2,
+        "scrollWidth": 390
+      },
+      "navigation": {
+        "responseMs": 10,
+        "domContentLoadedMs": 626,
+        "loadMs": 2688
+      },
+      "glb": [
+        {
+          "path": "/models/garment.glb",
+          "transferBytes": 879096,
+          "durationMs": 31
+        },
+        {
+          "path": "/models/body.glb",
+          "transferBytes": 83388,
+          "durationMs": 27
+        }
+      ],
+      "totalGlbTransferBytes": 962484,
+      "frameIntervalsMs": {
+        "samples": 42,
+        "median": 66.6,
+        "p95": 83.4,
+        "max": 100.1
+      },
+      "longTasks": {
+        "count": 0,
+        "totalDurationMs": 0
+      },
+      "canvasCount": 2,
+      "webglRenderer": "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver)"
+    },
+    {
+      "profile": "standard-mobile",
+      "round": 3,
+      "httpStatus": 200,
+      "pageErrors": [],
+      "viewport": {
+        "width": 390,
+        "height": 844,
+        "dpr": 2,
+        "scrollWidth": 390
+      },
+      "navigation": {
+        "responseMs": 8,
+        "domContentLoadedMs": 598,
+        "loadMs": 1733
+      },
+      "glb": [
+        {
+          "path": "/models/garment.glb",
+          "transferBytes": 879096,
+          "durationMs": 30
+        },
+        {
+          "path": "/models/body.glb",
+          "transferBytes": 83388,
+          "durationMs": 25
+        }
+      ],
+      "totalGlbTransferBytes": 962484,
+      "frameIntervalsMs": {
+        "samples": 38,
+        "median": 66.7,
+        "p95": 83.4,
+        "max": 133.4
+      },
+      "longTasks": {
+        "count": 0,
+        "totalDurationMs": 0
+      },
+      "canvasCount": 2,
+      "webglRenderer": "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver)"
+    },
+    {
+      "profile": "large-mobile",
+      "round": 1,
+      "httpStatus": 200,
+      "pageErrors": [],
+      "viewport": {
+        "width": 412,
+        "height": 915,
+        "dpr": 2.625,
+        "scrollWidth": 412
+      },
+      "navigation": {
+        "responseMs": 10,
+        "domContentLoadedMs": 572,
+        "loadMs": 3394
+      },
+      "glb": [
+        {
+          "path": "/models/garment.glb",
+          "transferBytes": 879096,
+          "durationMs": 29
+        },
+        {
+          "path": "/models/body.glb",
+          "transferBytes": 83388,
+          "durationMs": 25
+        }
+      ],
+      "totalGlbTransferBytes": 962484,
+      "frameIntervalsMs": {
+        "samples": 24,
+        "median": 100.1,
+        "p95": 166.8,
+        "max": 399.9
+      },
+      "longTasks": {
+        "count": 0,
+        "totalDurationMs": 0
+      },
+      "canvasCount": 2,
+      "webglRenderer": "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver)"
+    },
+    {
+      "profile": "large-mobile",
+      "round": 2,
+      "httpStatus": 200,
+      "pageErrors": [],
+      "viewport": {
+        "width": 412,
+        "height": 915,
+        "dpr": 2.625,
+        "scrollWidth": 412
+      },
+      "navigation": {
+        "responseMs": 22,
+        "domContentLoadedMs": 1103,
+        "loadMs": 3032
+      },
+      "glb": [
+        {
+          "path": "/models/body.glb",
+          "transferBytes": 83388,
+          "durationMs": 41
+        },
+        {
+          "path": "/models/garment.glb",
+          "transferBytes": 879096,
+          "durationMs": 194
+        }
+      ],
+      "totalGlbTransferBytes": 962484,
+      "frameIntervalsMs": {
+        "samples": 21,
+        "median": 116.7,
+        "p95": 133.4,
+        "max": 150
+      },
+      "longTasks": {
+        "count": 0,
+        "totalDurationMs": 0
+      },
+      "canvasCount": 2,
+      "webglRenderer": "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver)"
+    },
+    {
+      "profile": "large-mobile",
+      "round": 3,
+      "httpStatus": 200,
+      "pageErrors": [],
+      "viewport": {
+        "width": 412,
+        "height": 915,
+        "dpr": 2.625,
+        "scrollWidth": 412
+      },
+      "navigation": {
+        "responseMs": 8,
+        "domContentLoadedMs": 628,
+        "loadMs": 2157
+      },
+      "glb": [
+        {
+          "path": "/models/garment.glb",
+          "transferBytes": 879096,
+          "durationMs": 41
+        },
+        {
+          "path": "/models/body.glb",
+          "transferBytes": 83388,
+          "durationMs": 37
+        }
+      ],
+      "totalGlbTransferBytes": 962484,
+      "frameIntervalsMs": {
+        "samples": 23,
+        "median": 100.1,
+        "p95": 150,
+        "max": 183.3
+      },
+      "longTasks": {
+        "count": 0,
+        "totalDurationMs": 0
+      },
+      "canvasCount": 2,
+      "webglRenderer": "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver)"
+    },
+    {
+      "profile": "mobile-landscape",
+      "round": 1,
+      "httpStatus": 200,
+      "pageErrors": [],
+      "viewport": {
+        "width": 844,
+        "height": 390,
+        "dpr": 2,
+        "scrollWidth": 844
+      },
+      "navigation": {
+        "responseMs": 15,
+        "domContentLoadedMs": 811,
+        "loadMs": 2138
+      },
+      "glb": [
+        {
+          "path": "/models/garment.glb",
+          "transferBytes": 879096,
+          "durationMs": 32
+        },
+        {
+          "path": "/models/body.glb",
+          "transferBytes": 83388,
+          "durationMs": 29
+        }
+      ],
+      "totalGlbTransferBytes": 962484,
+      "frameIntervalsMs": {
+        "samples": 24,
+        "median": 116.6,
+        "p95": 133.3,
+        "max": 133.3
+      },
+      "longTasks": {
+        "count": 0,
+        "totalDurationMs": 0
+      },
+      "canvasCount": 2,
+      "webglRenderer": "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver)"
+    },
+    {
+      "profile": "mobile-landscape",
+      "round": 2,
+      "httpStatus": 200,
+      "pageErrors": [],
+      "viewport": {
+        "width": 844,
+        "height": 390,
+        "dpr": 2,
+        "scrollWidth": 844
+      },
+      "navigation": {
+        "responseMs": 14,
+        "domContentLoadedMs": 699,
+        "loadMs": 1766
+      },
+      "glb": [
+        {
+          "path": "/models/garment.glb",
+          "transferBytes": 879096,
+          "durationMs": 43
+        },
+        {
+          "path": "/models/body.glb",
+          "transferBytes": 83388,
+          "durationMs": 30
+        }
+      ],
+      "totalGlbTransferBytes": 962484,
+      "frameIntervalsMs": {
+        "samples": 23,
+        "median": 116.6,
+        "p95": 200.1,
+        "max": 216.6
+      },
+      "longTasks": {
+        "count": 0,
+        "totalDurationMs": 0
+      },
+      "canvasCount": 2,
+      "webglRenderer": "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver)"
+    },
+    {
+      "profile": "mobile-landscape",
+      "round": 3,
+      "httpStatus": 200,
+      "pageErrors": [],
+      "viewport": {
+        "width": 844,
+        "height": 390,
+        "dpr": 2,
+        "scrollWidth": 844
+      },
+      "navigation": {
+        "responseMs": 11,
+        "domContentLoadedMs": 707,
+        "loadMs": 2538
+      },
+      "glb": [
+        {
+          "path": "/models/garment.glb",
+          "transferBytes": 879096,
+          "durationMs": 26
+        },
+        {
+          "path": "/models/body.glb",
+          "transferBytes": 83388,
+          "durationMs": 23
+        }
+      ],
+      "totalGlbTransferBytes": 962484,
+      "frameIntervalsMs": {
+        "samples": 32,
+        "median": 83.2,
+        "p95": 133.4,
+        "max": 216.6
+      },
+      "longTasks": {
+        "count": 0,
+        "totalDurationMs": 0
+      },
+      "canvasCount": 2,
+      "webglRenderer": "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver)"
+    },
+    {
+      "profile": "desktop",
+      "round": 1,
+      "httpStatus": 200,
+      "pageErrors": [],
+      "viewport": {
+        "width": 1440,
+        "height": 900,
+        "dpr": 1,
+        "scrollWidth": 1440
+      },
+      "navigation": {
+        "responseMs": 16,
+        "domContentLoadedMs": 548,
+        "loadMs": 2498
+      },
+      "glb": [
+        {
+          "path": "/models/garment.glb",
+          "transferBytes": 879096,
+          "durationMs": 22
+        },
+        {
+          "path": "/models/body.glb",
+          "transferBytes": 83388,
+          "durationMs": 20
+        }
+      ],
+      "totalGlbTransferBytes": 962484,
+      "frameIntervalsMs": {
+        "samples": 10,
+        "median": 283.3,
+        "p95": 600,
+        "max": 600
+      },
+      "longTasks": {
+        "count": 0,
+        "totalDurationMs": 0
+      },
+      "canvasCount": 2,
+      "webglRenderer": "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver)"
+    },
+    {
+      "profile": "desktop",
+      "round": 2,
+      "httpStatus": 200,
+      "pageErrors": [],
+      "viewport": {
+        "width": 1440,
+        "height": 900,
+        "dpr": 1,
+        "scrollWidth": 1440
+      },
+      "navigation": {
+        "responseMs": 8,
+        "domContentLoadedMs": 924,
+        "loadMs": 3357
+      },
+      "glb": [
+        {
+          "path": "/models/garment.glb",
+          "transferBytes": 879096,
+          "durationMs": 36
+        },
+        {
+          "path": "/models/body.glb",
+          "transferBytes": 83388,
+          "durationMs": 31
+        }
+      ],
+      "totalGlbTransferBytes": 962484,
+      "frameIntervalsMs": {
+        "samples": 10,
+        "median": 266.7,
+        "p95": 583.2,
+        "max": 583.2
+      },
+      "longTasks": {
+        "count": 0,
+        "totalDurationMs": 0
+      },
+      "canvasCount": 2,
+      "webglRenderer": "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver)"
+    },
+    {
+      "profile": "desktop",
+      "round": 3,
+      "httpStatus": 200,
+      "pageErrors": [],
+      "viewport": {
+        "width": 1440,
+        "height": 900,
+        "dpr": 1,
+        "scrollWidth": 1440
+      },
+      "navigation": {
+        "responseMs": 13,
+        "domContentLoadedMs": 884,
+        "loadMs": 2757
+      },
+      "glb": [
+        {
+          "path": "/models/garment.glb",
+          "transferBytes": 879096,
+          "durationMs": 123
+        },
+        {
+          "path": "/models/body.glb",
+          "transferBytes": 83388,
+          "durationMs": 74
+        }
+      ],
+      "totalGlbTransferBytes": 962484,
+      "frameIntervalsMs": {
+        "samples": 15,
+        "median": 166.6,
+        "p95": 283.3,
+        "max": 283.3
+      },
+      "longTasks": {
+        "count": 0,
+        "totalDurationMs": 0
+      },
+      "canvasCount": 2,
+      "webglRenderer": "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver)"
+    }
+  ]
+}

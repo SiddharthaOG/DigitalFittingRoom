@@ -11,7 +11,8 @@
     "test:e2e": "playwright test",
     "test:e2e:headed": "playwright test --headed",
     "perf:audit": "node scripts/performance-audit.mjs",
-    "perf:assets": "node scripts/check-3d-assets.mjs"
+    "perf:assets": "node scripts/check-3d-assets.mjs",
+    "perf:benchmark": "node scripts/mobile-benchmark.mjs"
   },
   "dependencies": {
     "@react-three/drei": "^10.0.0",

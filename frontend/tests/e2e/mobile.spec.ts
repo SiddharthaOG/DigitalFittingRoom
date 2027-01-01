@@ -189,3 +189,48 @@ test("mobile process card illustrations remain inside consistent visual frames",
   expect(Math.max(...visualHeights) - Math.min(...visualHeights)).toBeLessThanOrEqual(1.5);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
 });
+
+test("mobile viewport matrix remains overflow-free through portrait, landscape, and resize transitions", async ({ page }) => {
+  await mockGarments(page);
+  await openExperience(page);
+  await page.evaluate(() => document.fonts.ready);
+
+  const profiles = [
+    { width: 320, height: 740 },
+    { width: 360, height: 800 },
+    { width: 390, height: 844 },
+    { width: 412, height: 915 },
+    { width: 844, height: 390 },
+    { width: 390, height: 844 },
+  ];
+  for (const profile of profiles) {
+    await page.setViewportSize(profile);
+    await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+    const nav = page.locator(".site-nav");
+    const navBox = await nav.boundingBox();
+    expect(navBox?.width ?? 0).toBeLessThanOrEqual(profile.width + 1);
+    const canvas = page.locator(".story-canvas-layer canvas");
+    await expect(canvas).toHaveCount(1);
+    const canvasBox = await canvas.boundingBox();
+    expect(canvasBox?.width ?? 0).toBeGreaterThan(0);
+    expect(canvasBox?.height ?? 0).toBeGreaterThan(0);
+  }
+});
+
+test("mobile colour swatches expose 44px touch targets and remain selectable", async ({ page }) => {
+  await mockGarments(page);
+  await openExperience(page);
+  await page.evaluate(() => document.fonts.ready);
+
+  const swatches = page.locator(".swatch-dock .swatch:visible");
+  await expect(swatches.first()).toBeVisible();
+  const count = await swatches.count();
+  expect(count).toBeGreaterThan(1);
+  for (const swatch of await swatches.all()) {
+    const box = await swatch.boundingBox();
+    expect(box?.width ?? 0).toBeGreaterThanOrEqual(44);
+    expect(box?.height ?? 0).toBeGreaterThanOrEqual(44);
+  }
+  await swatches.nth(1).click();
+  await expect(swatches.nth(1)).toHaveClass(/is-active/);
+});
