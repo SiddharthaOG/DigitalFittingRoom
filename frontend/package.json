@@ -9,7 +9,9 @@
     "preview": "vite preview",
     "lint": "eslint .",
     "test:e2e": "playwright test",
-    "test:e2e:headed": "playwright test --headed"
+    "test:e2e:headed": "playwright test --headed",
+    "perf:audit": "node scripts/performance-audit.mjs",
+    "perf:assets": "node scripts/check-3d-assets.mjs"
   },
   "dependencies": {
     "@react-three/drei": "^10.0.0",

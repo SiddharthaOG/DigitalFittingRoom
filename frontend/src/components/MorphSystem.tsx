@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, type RefObject } from "react";
+﻿import { useEffect, useMemo, useRef, type RefObject } from "react";
 import { useFrame, useThree } from "@react-three/fiber";
 import { ContactShadows, useGLTF } from "@react-three/drei";
 import * as THREE from "three";
@@ -25,6 +25,8 @@ export function MorphSystem({ color, rimColor, viewportRef, variant, reducedMoti
   const { scene: garmentScene } = useGLTF(GARMENT_URL);
   const { scene: bodyScene } = useGLTF(BODY_URL);
   const { gl } = useThree();
+  // Coarse-pointer and narrow-screen devices use a lighter particle budget.
+  const pointCount = boundedYaw ? 40_000 : POINT_COUNT;
   const shadows = useRef<THREE.Group>(null);
   const pointsGroup = useRef<THREE.Group>(null);
 
@@ -34,8 +36,8 @@ export function MorphSystem({ color, rimColor, viewportRef, variant, reducedMoti
     normalized.geometry.dispose();
     return normalized.object;
   }, [garmentScene, variant]);
-  const garmentSamples = useMemo(() => getCachedSurfaceSamples(garmentScene, POINT_COUNT), [garmentScene]);
-  const bodySamples = useMemo(() => getCachedSurfaceSamples(bodyScene, POINT_COUNT), [bodyScene]);
+  const garmentSamples = useMemo(() => getCachedSurfaceSamples(garmentScene, pointCount), [garmentScene, pointCount]);
+  const bodySamples = useMemo(() => getCachedSurfaceSamples(bodyScene, pointCount), [bodyScene, pointCount]);
 
   const uniforms = useMemo(() => ({
     uProgress: { value: 0 },
@@ -69,9 +71,9 @@ export function MorphSystem({ color, rimColor, viewportRef, variant, reducedMoti
     particleMesh.visible = false;
     particleMesh.frustumCulled = false;
     particleMesh.renderOrder = 2;
-    particleMesh.userData.pointCount = POINT_COUNT;
+    particleMesh.userData.pointCount = pointCount;
     return particleMesh;
-  }, [bodySamples, garmentSamples, uniforms, variant]);
+  }, [bodySamples, garmentSamples, pointCount, uniforms, variant]);
 
   useEffect(() => {
     const viewport = viewportRef.current;
@@ -147,10 +149,11 @@ export function MorphSystem({ color, rimColor, viewportRef, variant, reducedMoti
           scale={2.7}
           blur={2.8}
           far={1.7}
-          resolution={512}
+          resolution={boundedYaw ? 256 : 512}
           color="#302820"
         />
       ) : null}
     </>
   );
 }
+
