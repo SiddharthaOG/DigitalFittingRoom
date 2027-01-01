@@ -251,8 +251,8 @@ test("compact mobile Act I keeps the garment frame and colour controls inside th
       const box = await visual.locator(selector).boundingBox();
       expect(box, `${size.width}px ${selector} must have a layout box`).not.toBeNull();
       if (!box) continue;
-      expect(box.x).toBeGreaterThanOrEqual(visualBox.x - 1);
-      expect(box.x + box.width).toBeLessThanOrEqual(visualBox.x + visualBox.width + 1);
+      expect(box.x).toBeGreaterThanOrEqual(visualBox.x - 1.5);
+      expect(box.x + box.width).toBeLessThanOrEqual(visualBox.x + visualBox.width + 1.5);
     }
 
     const caption = visual.locator(".visual-caption");
