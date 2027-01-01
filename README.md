@@ -165,3 +165,7 @@ The frontend now publishes a canonical URL, descriptive title and metadata, Open
 | `backend/tests/` | Pytest API, Clothsy, CORS, health, and session-garment tests |
 | `docs/` | API contract, backend architecture, and Clothsy flip runbook |
 | `.github/workflows/` | CI and Playwright E2E workflows |
+
+## Expansion roadmap
+
+The next product increments are specified in [M7 - Expansion specifications](docs/m7-expansion-specifications.md): persistent wardrobe, evidence-backed fit heatmaps, and editorial runway collections.
