@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { isLegacyPath, mockGarments, mockManualTryonApi, openStudio, TEST_PERSON_PATH, trackApiRequests } from "./helpers";
+import { isLegacyPath, MOCK_MANUAL_TRYON_ID, mockGarments, mockManualTryonApi, openStudio, TEST_PERSON_PATH, trackApiRequests } from "./helpers";
 
 test("consent gates a real B1 mock try-on and renders insufficient data", async ({ page }) => {
   const consoleErrors: string[] = [];
@@ -53,6 +53,50 @@ test("consent gates a real B1 mock try-on and renders insufficient data", async 
   expect(polls.length).toBeGreaterThan(0);
   expect(requests.filter((request) => isLegacyPath(request.path))).toEqual([]);
   expect(consoleErrors).toEqual([]);
+});
+
+
+test("transient status polling failure retries GET without resubmitting the fitting", async ({ page }) => {
+  const requests = trackApiRequests(page);
+  let pollAttempts = 0;
+  await mockGarments(page);
+  await mockManualTryonApi(page);
+  await page.route(`**/tryons/${MOCK_MANUAL_TRYON_ID}`, async (route) => {
+    pollAttempts += 1;
+    if (pollAttempts === 1) {
+      await route.fulfill({ status: 500, json: { detail: "Transient status persistence failure" } });
+      return;
+    }
+    await route.fulfill({
+      status: 200,
+      json: {
+        tryon_id: MOCK_MANUAL_TRYON_ID,
+        status: "completed",
+        result_url: "/editorial/mock-tryon-result.webp",
+        fit: {
+          status: "insufficient_data",
+          overall_score: null,
+          confidence: "insufficient_data",
+          recommended_size: null,
+          reason: "Measured body and garment data are not available.",
+          zones: [],
+        },
+        provider_submission_state: "submitted",
+        provider_job_confirmed: true,
+      },
+    });
+  });
+  await openStudio(page);
+
+  await page.locator('#studio input[type="file"]').setInputFiles(TEST_PERSON_PATH);
+  await page.getByRole("button", { name: "M", exact: true }).click();
+  await page.getByRole("checkbox", { name: /I consent to AI try-on generation/ }).click();
+  await page.getByRole("button", { name: /CREATE MY FITTING/ }).click();
+
+  await expect(page.locator(".tryon-status--done")).toContainText("YOUR FITTING PREVIEW IS READY", { timeout: 25000 });
+  expect(pollAttempts).toBeGreaterThanOrEqual(2);
+  expect(requests.filter((request) => request.method === "POST" && request.path === "/tryons")).toHaveLength(1);
+  expect(requests.filter((request) => request.method === "GET" && request.path === `/tryons/${MOCK_MANUAL_TRYON_ID}`).length).toBeGreaterThanOrEqual(2);
 });
 
 

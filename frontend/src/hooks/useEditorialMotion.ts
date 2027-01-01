@@ -22,7 +22,6 @@ export function useEditorialMotion({ root, heroViewport, bodyViewport }: MotionR
       smoothWheel: true,
       syncTouch: false,
       wheelMultiplier: 0.9,
-      anchors: true,
     });
     lenisRef.current = lenis;
     const tick = lenis ? (time: number) => lenis.raf(time * 1000) : null;
@@ -76,18 +75,80 @@ export function useEditorialMotion({ root, heroViewport, bodyViewport }: MotionR
   }, [loaderVisible]);
 
   useEffect(() => {
-    const onNavigate = (event: Event) => {
-      const selector = (event as CustomEvent<string>).detail;
+    const scrollToTarget = (selector: string, updateHistory: boolean) => {
       const target = document.querySelector<HTMLElement>(selector);
       if (!target) return;
+      if (updateHistory && window.location.hash !== selector) {
+        window.history.pushState(null, "", selector);
+      }
+
+      const mobile = window.matchMedia("(max-width: 700px)").matches;
+      const offset = mobile ? -72 : -88;
       if (!reducedMotion && lenisRef.current) {
-        lenisRef.current.scrollTo(target, { offset: -88, duration: 1.25 });
+        lenisRef.current.resize();
+        lenisRef.current.scrollTo(target, { offset, duration: 1.25 });
       } else {
         target.scrollIntoView({ behavior: "auto", block: "start" });
       }
     };
+
+    const onNavigate = (event: Event) => {
+      const selector = (event as CustomEvent<string>).detail;
+      scrollToTarget(selector, true);
+    };
+    const onPopState = () => {
+      let selector = window.location.hash;
+      if (!selector) {
+        if (!reducedMotion && lenisRef.current) lenisRef.current.scrollTo(0, { duration: 1.25 });
+        else window.scrollTo({ top: 0, behavior: "auto" });
+        return;
+      }
+      try {
+        selector = decodeURIComponent(selector);
+      } catch {
+        // Keep the original hash if it contains malformed percent encoding.
+      }
+      scrollToTarget(selector, false);
+    };
+    const onAnchorClick = (event: MouseEvent) => {
+      if (
+        event.defaultPrevented
+        || event.button !== 0
+        || event.metaKey
+        || event.ctrlKey
+        || event.shiftKey
+        || event.altKey
+        || !(event.target instanceof Element)
+      ) return;
+
+      const anchor = event.target.closest<HTMLAnchorElement>("a[href]");
+      if (!anchor || anchor.hasAttribute("download") || (anchor.target && anchor.target !== "_self")) return;
+      const url = new URL(anchor.href, window.location.href);
+      if (
+        url.origin !== window.location.origin
+        || url.pathname !== window.location.pathname
+        || url.search !== window.location.search
+        || !url.hash
+      ) return;
+
+      event.preventDefault();
+      let selector = url.hash;
+      try {
+        selector = decodeURIComponent(url.hash);
+      } catch {
+        // Keep the original hash if it contains malformed percent encoding.
+      }
+      scrollToTarget(selector, true);
+    };
+
     window.addEventListener("dfr:navigate", onNavigate);
-    return () => window.removeEventListener("dfr:navigate", onNavigate);
+    window.addEventListener("popstate", onPopState);
+    document.addEventListener("click", onAnchorClick);
+    return () => {
+      window.removeEventListener("dfr:navigate", onNavigate);
+      window.removeEventListener("popstate", onPopState);
+      document.removeEventListener("click", onAnchorClick);
+    };
   }, [reducedMotion]);
 
   useEffect(() => {

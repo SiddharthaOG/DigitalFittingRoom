@@ -3,6 +3,7 @@ import { useGLTF, useProgress } from "@react-three/drei";
 import gsap from "gsap";
 import { KineticTextRing } from "./KineticTextRing";
 import { ScrambleText } from "./ScrambleText";
+import { acquireScrollLock } from "../lib/scrollLock";
 
 useGLTF.preload("/models/garment.glb");
 useGLTF.preload("/models/body.glb");
@@ -38,11 +39,7 @@ export function Loader({ onComplete }: { onComplete: () => void }) {
     onCompleteRef.current();
   };
 
-  useEffect(() => {
-    const previousOverflow = document.body.style.overflow;
-    document.body.style.overflow = "hidden";
-    return () => { document.body.style.overflow = previousOverflow; };
-  }, []);
+  useEffect(() => acquireScrollLock(), []);
 
   // Never let an asset manager or a stalled GSAP timeline keep the page locked.
   useEffect(() => {
@@ -176,7 +173,7 @@ export function Loader({ onComplete }: { onComplete: () => void }) {
 
     let timeline: gsap.core.Timeline | null = null;
     const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    const minimumIdleTime = reducedMotion || hasLoadError ? 300 : 1_250;
+    const minimumIdleTime = reducedMotion || hasLoadError ? 200 : 450;
     const delay = hasLoadError ? 0 : Math.max(0, minimumIdleTime - (performance.now() - startedAt.current));
     const timeout = window.setTimeout(() => {
       if (completedRef.current) return;
@@ -193,7 +190,7 @@ export function Loader({ onComplete }: { onComplete: () => void }) {
           .to(content, { y: -36, opacity: 0, duration: 0.42, ease: "power2.in" }, 0)
           .fromTo(loader, { clipPath: LOADER_WAVE_START }, {
             clipPath: LOADER_WAVE_END,
-            duration: 1.55,
+            duration: 0.95,
             ease: "expo.inOut",
           }, 0);
       }

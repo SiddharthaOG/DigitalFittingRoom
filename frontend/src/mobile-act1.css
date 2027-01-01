@@ -1,0 +1,55 @@
+/* Mobile Act I layout overrides for the current two-image process cards. */
+@media (max-width: 700px) {
+  .process-section--index .process-card {
+    min-height: 0;
+    padding: 1.15rem 1rem 1.3rem;
+  }
+
+  .process-section--index .process-visual {
+    height: auto;
+    min-height: 230px;
+    aspect-ratio: 4 / 3;
+    padding: 0;
+  }
+
+  .process-section--index .process-visual__pair {
+    height: 100%;
+    min-height: 230px;
+  }
+
+  .process-section--index .process-visual__figure figcaption {
+    right: .3rem;
+    bottom: .3rem;
+    left: .3rem;
+    padding: .32rem .3rem;
+    font-size: .38rem;
+    letter-spacing: .06em;
+    line-height: 1.35;
+  }
+
+  .process-section--index .process-card h3 {
+    font-size: 1.55rem;
+  }
+
+  .process-section--index .process-card > p {
+    max-width: none;
+    font-size: .82rem;
+    line-height: 1.7;
+  }
+
+  .process-section--index .process-foot {
+    padding-top: 1.3rem;
+  }
+}
+
+@media (max-width: 370px) {
+  .process-section--index .process-card {
+    padding-right: .8rem;
+    padding-left: .8rem;
+  }
+
+  .process-section--index .process-visual__figure figcaption {
+    font-size: .35rem;
+    letter-spacing: .035em;
+  }
+}

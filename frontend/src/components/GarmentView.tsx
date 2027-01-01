@@ -1,4 +1,4 @@
-import { Component, Suspense, useEffect, useMemo, useRef, type ReactNode, type RefObject } from "react";
+import { Component, Suspense, useEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
 import { Canvas } from "@react-three/fiber";
 import { Html, PerspectiveCamera, View } from "@react-three/drei";
 import gsap from "gsap";
@@ -36,8 +36,21 @@ class ModelErrorBoundary extends Component<{ children: ReactNode; label: string;
   }
 }
 
+const MOBILE_VIEW_QUERY = "(max-width: 700px), (pointer: coarse)";
+
 export function GarmentView({ heroViewportRef, bodyViewportRef, color, reducedMotion }: GarmentViewProps) {
   const initialColor = useRef(color);
+  const [boundedYaw, setBoundedYaw] = useState(() => (
+    typeof window !== "undefined" && window.matchMedia(MOBILE_VIEW_QUERY).matches
+  ));
+
+  useEffect(() => {
+    const media = window.matchMedia(MOBILE_VIEW_QUERY);
+    const update = () => setBoundedYaw(media.matches);
+    update();
+    media.addEventListener("change", update);
+    return () => media.removeEventListener("change", update);
+  }, []);
   const colorState = useMemo(() => {
     const value = new THREE.Color(initialColor.current);
     return {
@@ -81,7 +94,8 @@ export function GarmentView({ heroViewportRef, bodyViewportRef, color, reducedMo
           </div>
         )}
         shadows
-        dpr={[1, 1.6]}
+        dpr={boundedYaw ? [1, 1.25] : [1, 1.6]}
+        resize={{ scroll: false, debounce: { scroll: 50, resize: 150 } }}
         camera={{ position: [0, 0, 5], fov: 35 }}
         gl={{ alpha: true, antialias: true, powerPreference: "high-performance" }}
         onCreated={({ gl }) => gl.setClearColor(new THREE.Color(0x000000), 0)}
@@ -103,7 +117,7 @@ export function GarmentView({ heroViewportRef, bodyViewportRef, color, reducedMo
           <spotLight position={[-4, 3, -4]} intensity={2.7} color={SWATCHES[1].color} />
           <ModelErrorBoundary label="OBJECT STUDY — 001">
             <Suspense fallback={null}>
-              <MorphSystem color={colorState.value} rimColor={colorState.rim} viewportRef={heroViewportRef} variant="garment" reducedMotion={reducedMotion} />
+              <MorphSystem color={colorState.value} rimColor={colorState.rim} viewportRef={heroViewportRef} variant="garment" reducedMotion={reducedMotion} boundedYaw={boundedYaw} />
             </Suspense>
           </ModelErrorBoundary>
         </View>
@@ -112,7 +126,7 @@ export function GarmentView({ heroViewportRef, bodyViewportRef, color, reducedMo
           <PerspectiveCamera makeDefault position={[0, 0, 5]} fov={35} />
           <ModelErrorBoundary label="ACT II / SURFACE STUDY" dark>
             <Suspense fallback={null}>
-              <MorphSystem color={colorState.value} rimColor={colorState.rim} viewportRef={bodyViewportRef} variant="human" reducedMotion={reducedMotion} />
+              <MorphSystem color={colorState.value} rimColor={colorState.rim} viewportRef={bodyViewportRef} variant="human" reducedMotion={reducedMotion} boundedYaw={boundedYaw} />
             </Suspense>
           </ModelErrorBoundary>
         </View>

@@ -138,6 +138,10 @@ class MemoryConnection:
             garment = self.garments.get(args[0])
             return dict(garment) if garment else None
 
+        if "select garment_id, title, sizes, size_chart, style_tag" in compact:
+            garment = self.garments.get(args[0])
+            return dict(garment) if garment else None
+
         if "select title from garments" in compact:
             garment = self.garments.get(args[0])
             return {"title": garment["title"]} if garment else None
@@ -554,6 +558,91 @@ def test_garment_catalogue_is_database_backed(client):
     assert response.status_code == 200
     assert response.json()[0]["garment_id"] == "shirt-blue"
     assert "provider_image_id" not in response.json()[0]
+
+
+def test_concierge_answers_size_question_from_catalogue_reference_data(client):
+    test_client, _ = client
+    response = test_client.post(
+        "/concierge/ask",
+        json={
+            "question": "What measurements are listed for size M?",
+            "garment_id": "shirt-blue",
+            "selected_size": "M",
+        },
+    )
+
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert "Blue shirt lists these sizes: S, M, L." in body["answer"]
+    assert "chest: 102 cm" in body["answer"]
+    assert "reference information only" in body["answer"]
+    assert "not a fit recommendation" in body["disclaimer"].lower()
+
+
+def test_concierge_never_invents_a_fit_score_or_recommended_size(client):
+    test_client, _ = client
+    response = test_client.post(
+        "/concierge/ask",
+        json={
+            "question": "Why don't I have a fit score or recommended size?",
+            "garment_id": "shirt-blue",
+            "selected_size": "M",
+        },
+    )
+
+    assert response.status_code == 200, response.text
+    answer = response.json()["answer"].lower()
+    assert "verified fit assessment is not available" in answer
+    assert "insufficient data" in answer
+    assert "not a fit recommendation" in answer
+    assert "%" not in answer
+
+
+def test_concierge_identifies_custom_garment_details_as_unverified(client):
+    test_client, _ = client
+    response = test_client.post(
+        "/concierge/ask",
+        json={
+            "question": "Which sizes can I try?",
+            "garment_title": "My Custom Overshirt",
+            "style_tag": "relaxed",
+            "available_sizes": ["S", "M", "L"],
+            "selected_size": "M",
+        },
+    )
+
+    assert response.status_code == 200, response.text
+    answer = response.json()["answer"]
+    assert "My Custom Overshirt lists these sizes: S, M, L." in answer
+    assert "No manufacturer size chart was supplied" in answer
+    assert "not a fit recommendation" in response.json()["disclaimer"].lower()
+
+
+def test_concierge_rejects_unknown_catalogue_garment(client):
+    test_client, _ = client
+    response = test_client.post(
+        "/concierge/ask",
+        json={"question": "What sizes are available?", "garment_id": "missing-shirt"},
+    )
+
+    assert response.status_code == 404
+    assert response.json()["code"] == "GARMENT_NOT_FOUND"
+
+
+def test_concierge_validates_question_length_and_requires_context(client):
+    test_client, _ = client
+    too_long = test_client.post(
+        "/concierge/ask",
+        json={"question": "x" * 501, "garment_id": "shirt-blue"},
+    )
+    no_context = test_client.post(
+        "/concierge/ask",
+        json={"question": "What can you tell me?"},
+    )
+
+    assert too_long.status_code == 422
+    assert no_context.status_code == 422
+    assert no_context.json()["code"] == "GARMENT_CONTEXT_REQUIRED"
 
 
 def test_tryon_copies_session_upload_duration_into_job(client):
