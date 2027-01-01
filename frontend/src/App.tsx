@@ -20,6 +20,7 @@ export default function App() {
   const heroViewportRef = useRef<HTMLDivElement>(null);
   const bodyViewportRef = useRef<HTMLDivElement>(null);
   const [selectedColor, setSelectedColor] = useState(DEFAULT_GARMENT_COLOR);
+  const [menuOpen, setMenuOpen] = useState(false);
   const [loaderVisible, setLoaderVisible] = useState(true);
   const [photo, setPhoto] = useState<File | null>(null);
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
@@ -73,8 +74,9 @@ export default function App() {
         bodyViewportRef={bodyViewportRef}
         color={selectedColor}
         reducedMotion={reducedMotion}
+        isPaused={menuOpen}
       />
-      <Navbar />
+      <Navbar onMenuOpenChange={setMenuOpen} />
       <HeroAct1 viewportRef={heroViewportRef} activeColor={selectedColor} onColorChange={setSelectedColor} />
       <MarqueeStrip />
       <Act2DigitalHuman viewportRef={bodyViewportRef} />
