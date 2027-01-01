@@ -18,7 +18,10 @@ The database stores reference garment measurements (`backend/seed/garments.sql`)
 ### 4. Session-scoped garments and PostgreSQL persistence
 Shoppers can upload temporary custom garments (`JPEG`/`PNG`, capped at `4 MB` in `config.py`) tied to a session via `backend/migrations/0004_session_garments.sql`, reusing the backend image upload path without polluting the public catalog. PostgreSQL connection pooling is managed via `asyncpg`.
 
-### 5. Scroll-choreographed 3D + editorial WebGL shell
+### 5. Backend-backed Fit Concierge
+`POST /concierge/ask` provides stateless, context-aware answers for catalogue garments and user-entered custom garment details. Catalogue facts and reference measurements are read server-side; custom garment sizes are treated as shopper-provided information. This first version is deterministic and rule-based, not an LLM integration. It does not persist chat history, calculate fit scores, infer fabric composition, or recommend a size.
+
+### 6. Scroll-choreographed 3D + editorial WebGL shell
 The frontend renders two 50,000-point particle systems (`MorphSystem.tsx`) via React Three Fiber, Three.js, and custom GLSL shaders, synchronized with GSAP and Lenis. A secondary shader canvas (`EditorialContourCanvas.tsx`) renders smooth SDF contour ribbons across editorial sections alongside interactive dossier cards (`AtelierDeck.tsx`) and a tearable fitting receipt (`FittingReceipt.tsx`), with reduced-motion guards via `useReducedMotion.ts`.
 
 ## Tech Stack
@@ -97,19 +100,54 @@ npm run test:e2e
 
 - **Backend unit & integration tests (`backend/tests/`):** `test_api.py`, `test_clothsy.py`, `test_cors.py`, `test_health.py`, `test_readiness_scripts.py`, `test_session_garments.py`.
 - **Frontend browser E2E (`frontend/tests/e2e/`):** Chromium desktop (`1440×900`) and mobile (`390×844`) specs covering consent/try-on flow, custom garment upload, demo button, loader recovery, menu overlay, reduced motion, pointer interception, swatches, and visual checks.
-- **CI workflows (`.github/workflows/`):** `backend-ci.yml`, `ci.yml`, and `frontend-e2e.yml`. Documented `main` CI run on 2026-12-18 recorded 26/26 backend pytest tests and 21/21 Playwright tests passing.
+- **CI workflows (`.github/workflows/`):** `backend-ci.yml`, `ci.yml`, and `frontend-e2e.yml`. The January 1, 2027 local audit passed 103 backend tests and Ruff. Frontend ESLint and the TypeScript/Vite production build pass. Focused browser checks passed: 12/12 loader, menu, and mobile Act I tests across desktop/mobile Chromium; 3/3 consent and try-on tests including transient status-poll retry; 1/1 mobile anchor/back-forward navigation test; and the Fit Concierge API contract test on desktop and mobile. The entire Playwright suite has not yet been re-baselined during this change.
 
-## Benchmarks & Engineering Impact
+## Performance, Latency & SEO
 
-Production currently uses the mock Clothsy adapter while upstream provider access is unavailable. Checked-in development and deployment defaults keep mock mode enabled so local development and CI do not require live provider credentials. Record mock, local sample, and live Clothsy measurements separately.
+### January 1, 2027 baseline
 
-| Metric | Baseline | Current | Change | Notes / Provenance |
-| --- | --- | --- | --- | --- |
-| Mock demo job end-to-end latency (`POST /demo/tryon` → `done`) | Not benchmarked yet | `6,231 ms` (single sample) | — | Single captured production mock response (`end_to_end_ms`); `upload_ms`, `tryon_ms`, `poll_total_ms` were `null`. Not a p50/p95. |
-| API job creation & polling latency (p50 / p95) | Not benchmarked yet | Not benchmarked yet | — | Run repeated `n >= 30` timed calls for `POST /sessions`, `POST /tryons`, and `GET /tryons/{id}`. |
-| 3D particle morph frame time / FPS (desktop & mobile) | Not benchmarked yet | Not benchmarked yet | — | Profile `MorphSystem.tsx` + `EditorialContourCanvas.tsx` with Chrome DevTools Performance trace. |
-| Initial page load & GLB asset load time | Not benchmarked yet | Not benchmarked yet | — | Measure LCP, bundle size, and GLB transfer/parse times via Lighthouse / Playwright trace. |
-| Fitting workflow completion & error rate (mock vs Clothsy) | Not benchmarked yet | Not benchmarked yet | — | Track completed vs failed/expired jobs separately for mock, local sample, and live Clothsy sandbox modes. |
+Measurements were taken against the production Vercel site in Microsoft Edge on an Intel Graphics (Direct3D 11) renderer. Mobile is a 390 ? 844 viewport emulation on the same desktop GPU, not a physical phone. These are single-run observations, not p50/p95 service-level measurements.
+
+| Measurement | Desktop | Mobile viewport emulation | Notes |
+| --- | ---: | ---: | --- |
+| DOMContentLoaded | 822 ms | 835 ms | Production, single run |
+| `load` event | 822 ms | 837 ms | Production, single run |
+| RAF cadence, idle | 60 FPS | 60 FPS | 6-second sample |
+| RAF cadence, scripted scroll | 56.6 FPS | 60 FPS | About 6 seconds; not GPU frame-time profiling |
+| Browser page errors | 0 | 0 | During the benchmark window |
+| WebGL canvases | 2 | 2 | Three.js scene and editorial contour layer |
+| Total transferred resources | ~1.36 MB | ~1.36 MB | Production resource transfer total |
+| Largest 3D asset | 823 KB | 823 KB | Garment GLB |
+
+The local review-branch preview measured DOMContentLoaded at 684 ms desktop / 428 ms mobile viewport emulation, 56.5 / 60 FPS idle, and 60 / 60 FPS during scripted scroll. Localhost timings are not directly comparable to production network timings.
+
+### API and provider latency checks
+
+| Check | Observed result | Interpretation |
+| --- | --- | --- |
+| Clothsy try-on submission | 1,197 ms | Provider accepted the request (HTTP 202) |
+| Successful provider status GET | 1,081 ms | Provider status read (HTTP 200) |
+| Result image retrieval | HTTP 200 | Result JPEG was accessible |
+| Job creation to first successful completed-status observation | 60,784,961 ms (16.9 h) | Includes an earlier API persistence failure and stopped browser polling; **not** Clothsy render time |
+| API latency percentiles | Not measured | No repeated `n ? 30` sample set; no p50/p95 claim |
+| Render CPU / request telemetry | Not available in queried window | No reliable backend CPU or request-latency percentile conclusions |
+
+The first provider status GET returned HTTP 200, but the API's database update failed with an asyncpg ambiguous-parameter error and returned HTTP 500. The browser stopped polling on that transient failure. A later manual status check observed completion and persisted it. The current branch retries transient status GET failures with bounded backoff and never re-submits the try-on. Provider completion time for that historical job is unknown. A custom garment upload validation rejected several files with HTTP 415 before a later upload succeeded; logs do not retain the rejected file bytes, so their exact formats cannot be established.
+
+The January 1 review also recorded one mock-demo response at 6,231 ms. It is a single observation, not a baseline distribution and must not be compared with live provider timing. Keep mock responses, bundled sample imagery, and live Clothsy results clearly separated in all future measurements.
+
+Detailed request chronology, asset sizes, benchmark method, and telemetry limitations: [performance/provider baseline](docs/performance-provider-baseline-2027-01-01.md).
+
+### Loading and optimisation
+
+- Both GLB models are already preloaded through Drei's `useGLTF.preload`; HTML preload hints now start both fetches earlier, before the React application has mounted.
+- The loader remains tied to asset progress and retains its watchdog, but its deliberate minimum dwell and exit animation have been shortened. This reduces avoidable waiting; it cannot eliminate network transfer, WebGL context creation, shader compilation, or GPU warm-up.
+- The garment GLB is the largest known resource (~823 KB). Further wins should come from GLB compression (Meshopt or Draco, after confirming decoder support), eliminating duplicate model files if still served, and profiling shader compilation / first-frame stalls on physical mobile devices.
+- Avoid preloading every route or large image. Prioritise only assets required for the first viewport; lazy-load below-the-fold media and non-critical visual effects where practical.
+
+### Search engine basics
+
+The frontend now publishes a canonical URL, descriptive title and metadata, Open Graph/Twitter summary metadata, `robots.txt`, and a sitemap. The application is still a client-rendered Vite/React SPA: metadata is available in the initial HTML, but most page copy is created after JavaScript runs. For stronger indexing across non-Google crawlers and richer social previews, the next meaningful step is static prerendering or SSR with crawlable semantic content and a dedicated 1200 ? 630 social image. Do not claim server-rendered SEO until that work is implemented and verified.
 
 ## Project Structure
 

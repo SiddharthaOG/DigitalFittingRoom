@@ -1,6 +1,10 @@
 # Clothsy real-mode release runbook
 
-**Current status: PROVIDER CONTRACT VERIFIED; PRODUCTION RELEASE STILL IN MOCK MODE.** The configured local key has a production/live prefix. The published API documentation specifies only the production API origin and does not document a separate sandbox hostname or sandbox-key format. Do not run the sandbox verification script with this production key.
+**Current status (2027-01-01): a provider-backed production job was confirmed and first observed as completed.** Re-reading job `e14f71c6-b1a9-4cf0-b35a-05ba5f955885` returned `status=completed`, `provider_job_confirmed=true`, and a Clothsy-hosted result whose URL returned HTTP 200 (`image/jpeg`). It was created on December 31, 2026 at 13:51:46 UTC and first observed as completed by the API on January 1, 2027 at 06:44:51 UTC. Its recorded `end_to_end_ms` was `60,784,961` (about 16.9 hours), while provider submission took `1,197 ms` and the final status request took `1,081 ms`. This field measures job creation to the first GET that observed completion. The frontend normally polls every 2.5 seconds, but in this run its first status GET received a 500 after Clothsy returned 200 because the API's database status update failed with an ambiguous parameter type. The deployed client treated that error as terminal and stopped automatic polling. A later manual status check observed completion and persisted it. Actual provider completion time is therefore unknown. This proves one provider-backed production request completed; it does not establish provider render latency, a percentile, or the current Render environment setting. Local configuration defaults to mock. Do not flip settings, reprovision images, or launch another paid job on this evidence alone.
+
+The same Render log window shows four earlier custom-garment upload attempts returning HTTP 415 before a later upload succeeded with HTTP 201. The current upload validator uses 415 when the decoded file is not JPEG or PNG; the rejected file bytes and filenames are not retained, so the exact formats cannot be confirmed. The successful request then uploaded the garment to Clothsy and proceeded to try-on creation.
+
+The published API documentation specifies only the production API origin and does not document a separate sandbox hostname or sandbox-key format. Do not run the sandbox verification script with a production key.
 
 ## Verified provider contract
 
@@ -12,9 +16,19 @@
 - Billing: image uploads are free; a completed try-on costs one credit and failed try-ons are refunded automatically.
 - Official references: [API overview](https://clothsyai.fabricvton.com/docs/api/), [upload endpoint](https://clothsyai.fabricvton.com/docs/api/endpoints/upload-image), [create try-on](https://clothsyai.fabricvton.com/docs/api/endpoints/create-try-on), [get try-on](https://clothsyai.fabricvton.com/docs/api/endpoints/get-try-on).
 
-## Required release sequence
+## Next controlled verification
 
-Keep `USE_MOCK_CLOTHSY=true` until every gate below is complete. The live key alone does not authorize the mode flip.
+The older B2 activation checklist below is retained as historical context and must not be replayed as-is. Before any additional live test:
+
+1. Inspect the current production Render environment in the dashboard without changing it. Confirm whether `USE_MOCK_CLOTHSY` is `true` or `false`, that `CLOTHSY_BASE_URL` points to the documented production origin, and that a secret key is present. Never copy or print the secret value into logs or chat.
+2. Confirm `/health` and `/ready` are healthy before testing.
+3. Only with explicit approval, use one approved adult test image whose subject has consented to provider processing. A new completed try-on consumes a credit.
+4. Record creation, each status GET attempt, provider-terminal, and result-fetch timestamps separately. For the December 31 run, Render logs show the first Clothsy GET returned 200, followed by an API database-update 500; the client stopped polling and the next successful status check was manual on January 1. Compare wall-clock time with `tryon_ms` and `poll_total_ms`; do not interpret `end_to_end_ms` as provider render time.
+5. Preserve redacted diagnostics. Do not change provider mode or rollback production without an explicit release decision.
+
+## Historical B2 activation checklist (superseded 2027-01-01)
+
+The following steps document the earlier activation plan. They refer to a pre-deployment state (including PR #23) and are not current instructions; use the controlled verification sequence above instead. The live key alone does not authorize the mode flip.
 
 1. **Merge and deploy backend B2.** Confirm PR #23 has a clean merge base, all required CI and code-quality checks pass, and merge with a merge commit (not squash). Keep `feat/backend-b2-real-clothsy` after merge. Let the production Render service `digital-fitting-room-api` deploy from `main`; do not touch preview/develop services. Confirm `/health` and `/ready` while mock mode is still enabled.
 

@@ -26,6 +26,9 @@ from app.clothsy import (
 from app.config import settings
 from app.db import get_pool
 from app.models import (
+    ConciergeAskRequest,
+    ConciergeAskResponse,
+    ConciergeSuggestedAction,
     DemoTryOnResponse,
     FitAssessment,
     GarmentResponse,
@@ -778,6 +781,124 @@ async def list_garments() -> list[GarmentResponse]:
         )
         for row in rows
     ]
+
+
+CONCIERGE_DISCLAIMER = (
+    "Reference information only; not a fit recommendation or a guaranteed measurement."
+)
+
+
+@router.post("/concierge/ask", response_model=ConciergeAskResponse)
+async def ask_fit_concierge(payload: ConciergeAskRequest) -> ConciergeAskResponse:
+    """Answer fitting questions from catalogue facts without inventing fit results."""
+    catalogue_garment = payload.garment_id is not None
+    if catalogue_garment:
+        async with get_pool().acquire() as connection:
+            garment = await connection.fetchrow(
+                """
+                SELECT garment_id, title, sizes, size_chart, style_tag
+                FROM garments
+                WHERE garment_id = $1 AND active = TRUE
+                """,
+                payload.garment_id,
+            )
+        if garment is None:
+            _error("GARMENT_NOT_FOUND", "The selected catalogue garment was not found.", 404)
+        title = garment["title"]
+        available_sizes = list(garment["sizes"] or [])
+        size_chart = _json_object(garment["size_chart"])
+        style_tag = garment["style_tag"]
+        source_label = "catalogue"
+    else:
+        title = (payload.garment_title or "").strip()
+        if not title:
+            _error(
+                "GARMENT_CONTEXT_REQUIRED",
+                "Select a catalogue garment or provide a custom garment title.",
+                422,
+            )
+        # Custom garment details come from the shopper's own form and are not
+        # presented as verified product or manufacturer specifications.
+        available_sizes = payload.available_sizes
+        size_chart = {}
+        style_tag = payload.style_tag
+        source_label = "custom garment details supplied by the shopper"
+
+    selected_size = payload.selected_size if payload.selected_size in available_sizes else None
+    question = payload.question.casefold()
+    action = ConciergeSuggestedAction(type="explain")
+
+    if any(term in question for term in ("fit", "score", "why", "recommend")):
+        answer = (
+            f"A verified fit assessment is not available for {title}. DigitalFittingRoom "
+            "currently reports insufficient data until verified body measurements and "
+            "verified manufacturer garment measurements are available. The selected size "
+            "is not a fit recommendation."
+        )
+    elif any(term in question for term in ("size", "sizing", "another")):
+        if not available_sizes:
+            answer = (
+                f"No size options are recorded for {title}. Add sizes to the custom garment "
+                "details or choose a catalogue item with listed sizes."
+            )
+        else:
+            size_list = ", ".join(available_sizes)
+            if selected_size is None:
+                selection = "No available size is currently selected."
+            else:
+                selection = f"The current selection is size {selected_size}."
+            chart_sizes = size_chart.get("sizes", {})
+            if not isinstance(chart_sizes, dict):
+                chart_sizes = {}
+            reference = chart_sizes.get(selected_size, {}) if selected_size else {}
+            details: list[str] = []
+            if isinstance(reference, dict):
+                unit = str(size_chart.get("unit") or "").strip()
+                for name, value in reference.items():
+                    if isinstance(value, (str, int, float)) and not isinstance(value, bool):
+                        suffix = f" {unit}" if unit else ""
+                        details.append(f"{str(name).replace('_', ' ')}: {value}{suffix}")
+            if details:
+                measurement_text = (
+                    f" Reference chart for size {selected_size}: {', '.join(details)}."
+                )
+            elif catalogue_garment:
+                measurement_text = " No reference measurements are recorded for this size."
+            else:
+                measurement_text = (
+                    " No manufacturer size chart was supplied for this custom garment."
+                )
+            answer = (
+                f"{title} lists these sizes: {size_list}. {selection}"
+                f"{measurement_text} These values are reference information only; "
+                "they do not establish how the garment will fit you."
+            )
+    elif any(term in question for term in ("fabric", "material", "composition", "cotton")):
+        answer = (
+            f"The available {source_label} for {title} does not verify its fabric composition. "
+            "I can't identify the material from the digital garment preview alone."
+        )
+    elif any(term in question for term in ("style", "category", "type")):
+        if style_tag:
+            answer = (
+                f"{title} is labelled with the style tag “{style_tag}” in the "
+                f"{source_label} information."
+            )
+        else:
+            answer = f"No verified style or category details are recorded for {title}."
+    else:
+        sizes_text = ", ".join(available_sizes) if available_sizes else "not listed"
+        answer = (
+            f"I can explain {title}, its available sizes ({sizes_text}), reference measurements, "
+            "and why a fit assessment may be unavailable. I won't infer material or recommend "
+            "a size without verified measurements."
+        )
+
+    return ConciergeAskResponse(
+        answer=answer,
+        suggested_action=action,
+        disclaimer=CONCIERGE_DISCLAIMER,
+    )
 
 
 async def _reserve_tryon(

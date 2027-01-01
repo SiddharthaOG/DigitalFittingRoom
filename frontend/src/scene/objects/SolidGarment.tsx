@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef } from "react";
 import { useFrame } from "@react-three/fiber";
 import * as THREE from "three";
 import { solidDissolveNoise } from "../shaders/morphShaders";
+import { computeStudyYaw } from "../../lib/mobileYaw";
 
 type SolidGarmentProps = {
   model: THREE.Group;
@@ -9,9 +10,10 @@ type SolidGarmentProps = {
   progress: THREE.IUniform<number>;
   mouse: THREE.IUniform<THREE.Vector2>;
   reducedMotion: boolean;
+  boundedYaw?: boolean;
 };
 
-export function SolidGarment({ model, color, progress, mouse, reducedMotion }: SolidGarmentProps) {
+export function SolidGarment({ model, color, progress, mouse, reducedMotion, boundedYaw = false }: SolidGarmentProps) {
   const tilt = useRef<THREE.Group>(null);
   const spinner = useRef<THREE.Group>(null);
 
@@ -88,7 +90,12 @@ export function SolidGarment({ model, color, progress, mouse, reducedMotion }: S
       tilt.current.rotation.z = THREE.MathUtils.damp(tilt.current.rotation.z, mouse.value.x * -0.055, 4, delta);
     }
     if (spinner.current) {
-      spinner.current.rotation.y = reducedMotion ? mouse.value.x * 0.18 : state.clock.elapsedTime * 0.16 + mouse.value.x * 0.18;
+      spinner.current.rotation.y = computeStudyYaw(
+        state.clock.elapsedTime,
+        mouse.value.x,
+        reducedMotion,
+        boundedYaw,
+      );
     }
 
     materials.forEach((material) => {

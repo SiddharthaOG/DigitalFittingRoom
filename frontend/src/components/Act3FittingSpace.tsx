@@ -175,11 +175,13 @@ export function Act3FittingSpace({
   const insufficientData = resultVisible && (!tryon.fit || tryon.fit.confidence === "insufficient_data");
   const referenceMeasurements = selectedGarment?.size_chart?.sizes?.[selectedSize];
   const conciergeProps = {
-    garmentId: selectedGarment?.garment_id ?? garmentId ?? "",
+    garmentId: isCustomMode ? "" : (selectedGarment?.garment_id ?? garmentId ?? ""),
+    garmentTitle: isCustomMode ? customGarmentTitle.trim() : (selectedGarment?.title ?? ""),
+    styleTag: isCustomMode ? customGarmentStyleTag : (selectedGarment?.style_tag ?? undefined),
+    availableSizes,
     fitScore: tryon.fitScore,
     selectedSize,
     fit: tryon.fit,
-    sessionId: tryon.sessionId,
   };
 
   const clearPreviousFlow = () => {

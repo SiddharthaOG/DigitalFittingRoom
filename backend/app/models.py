@@ -61,6 +61,28 @@ class FitAssessment(BaseModel):
     zones: list[dict[str, object]] = Field(default_factory=list)
 
 
+class ConciergeAskRequest(BaseModel):
+    model_config = ConfigDict(str_strip_whitespace=True)
+
+    question: str = Field(min_length=1, max_length=500)
+    garment_id: str | None = Field(default=None, min_length=1, max_length=255)
+    garment_title: str | None = Field(default=None, min_length=1, max_length=120)
+    style_tag: str | None = Field(default=None, max_length=120)
+    available_sizes: list[str] = Field(default_factory=list, max_length=12)
+    selected_size: str | None = Field(default=None, min_length=1, max_length=24)
+
+
+class ConciergeSuggestedAction(BaseModel):
+    type: Literal["try_size", "try_garment", "explain"]
+    value: str | None = None
+
+
+class ConciergeAskResponse(BaseModel):
+    answer: str
+    suggested_action: ConciergeSuggestedAction | None = None
+    disclaimer: str
+
+
 ProviderSubmissionState = Literal["pending", "submitting", "submitted", "unknown", "failed"]
 ProviderStatus = Literal[
     "queued",

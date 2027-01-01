@@ -1,6 +1,6 @@
 # API contract
 
-This document describes the B1 job-oriented API deployed on production `main`. The current production web app uses the B1 catalogue, consent-gated manual try-on flow, and mock demo endpoint. Clothsy provider rendering remains disabled.
+This document describes the job-oriented API deployed on production `main`. The production frontend uses the B1 catalogue and consent-gated manual try-on flow; `/demo/tryon` remains synthetic/mock. The January 1, 2027 audit observed a provider-confirmed production job reaching `completed`, and its Clothsy-hosted JPEG returned HTTP 200. The recorded `60,784,961 ms` runs from job creation to the first status request that observed completion. In this run, the first Clothsy status GET returned 200, but the API's subsequent PostgreSQL update failed with an ambiguous parameter type and returned 500. The deployed frontend treated that polling error as terminal and stopped automatic checks; a later manual status check successfully observed and persisted completion. Provider submission took `1,197 ms` and the successful final status request took `1,081 ms`; actual provider completion time is unknown. The review branch now adds bounded retries for transient status GET failures; it is not deployed. Local/default `USE_MOCK_CLOTHSY` remains true; deployed provider mode is controlled by backend environment.
 
 ## New contract
 
@@ -12,6 +12,10 @@ This document describes the B1 job-oriented API deployed on production `main`. T
 - `GET /health`: liveness probe; returns HTTP 200 while the API process is serving.
 - `GET /ready`: readiness probe; returns HTTP 200 when the database is connected and required schema is present, otherwise a non-200 degraded response.
 - Errors use `{"error":"...","code":"..."}`.
+
+## Branch addition — not deployed to production
+
+`feat/operational-fit-concierge` adds `POST /concierge/ask`. It accepts a 1–500 character question and either an active catalogue `garment_id` or a shopper-entered `garment_title`. Catalogue title, sizes, style tag, and reference chart are loaded server-side. Custom-garment sizes/style tags are labelled as user-provided context and have no verified manufacturer chart. The response is deterministic and includes a disclaimer; this endpoint does not invoke an LLM, persist chat history, compute fit scores, or recommend a size. The request does not accept client-supplied fit scores or session IDs. This route becomes part of the deployed contract only after the branch is reviewed, merged, and deployed.
 
 ## Deprecated legacy aliases
 
@@ -29,7 +33,7 @@ The Stage 2 UI migration is merged and deployed. The manual fitting flow fetches
 
 ## Mock versus real
 
-B1 creates mock provider references only. Seeded garments have no verified Clothsy provider IDs. B2 safe provider orchestration and sandbox contract tests are required before real mode.
+Local configuration defaults to mock mode. With `USE_MOCK_CLOTHSY=false`, the API uses the real provider adapter and fails closed when provider configuration or credentials are missing. A provider-backed production job was observed completing on January 1, 2027, with its Clothsy-hosted result returning HTTP 200. `/demo/tryon` remains synthetic/mock. The single live job's approximately 16.9-hour status-observation interval is not a provider render-time measurement. Its first status poll failed at the API database-update step after Clothsy had returned 200, and the deployed frontend stopped polling on that error. A later manual status check observed completion; actual provider completion time is unknown.
 
 
 ### Garment size-chart contract (added for Stage 2)

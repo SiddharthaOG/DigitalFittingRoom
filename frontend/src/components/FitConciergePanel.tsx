@@ -10,7 +10,7 @@ import { acquireScrollLock } from "../lib/scrollLock";
 import type { FitPayload } from "../types/api";
 import { ScrambleText } from "./ScrambleText";
 
-const QUICK_REPLIES = ["Why this score?", "Try another size", "What fabric is this?"] as const;
+const QUICK_REPLIES = ["Why no fit score?", "What sizes are available?", "What fabric is this?"] as const;
 const REQUEST_TIMEOUT_MS = 10_000;
 
 type Message = {
@@ -20,13 +20,24 @@ type Message = {
   action?: ConciergeSuggestedAction;
 };
 
-export function FitConciergePanel({ garmentId, fitScore, selectedSize = "", fit = null, sessionId = null, onClose }: {
+export function FitConciergePanel({
+  garmentId,
+  garmentTitle = "",
+  styleTag,
+  availableSizes = [],
+  fitScore,
+  selectedSize = "",
+  fit = null,
+  onClose,
+}: {
   garmentId: string;
+  garmentTitle?: string;
+  styleTag?: string;
+  availableSizes?: string[];
   /** @deprecated Use fit.overall_score. */
   fitScore: number | null;
   selectedSize?: string;
   fit?: FitPayload | null;
-  sessionId?: string | null;
   onClose: () => void;
 }) {
   const panelRef = useRef<HTMLElement>(null);
@@ -45,7 +56,7 @@ export function FitConciergePanel({ garmentId, fitScore, selectedSize = "", fit 
   const [messages, setMessages] = useState<Message[]>([{
     id: 1,
     role: "assistant",
-    text: "Welcome to your fitting study. Ask about the estimated score, another size, or this digital garment’s surface.",
+    text: "Welcome to your fitting study. Ask about the selected garment, its listed sizes, reference measurements, or why a verified fit assessment is unavailable.",
   }]);
 
   useEffect(() => acquireScrollLock(), []);
@@ -125,10 +136,12 @@ export function FitConciergePanel({ garmentId, fitScore, selectedSize = "", fit 
     try {
       const response = await askFitConcierge({
         question: trimmed,
-        garment_id: garmentId,
+        garment_id: garmentId || undefined,
+        garment_title: garmentTitle || undefined,
+        style_tag: styleTag,
+        available_sizes: availableSizes,
         selected_size: selectedSize,
         fit: fit ?? { overall_score: fitScore },
-        session_id: sessionId ?? undefined,
       }, controller.signal);
       if (!mountedRef.current) return;
       setMessages((current) => [...current, {
@@ -173,7 +186,7 @@ export function FitConciergePanel({ garmentId, fitScore, selectedSize = "", fit 
         </header>
 
         <div className="concierge-panel__study">
-          <span>{garmentId || "GARMENT"} / SIZE {selectedSize || "NOT SELECTED"}</span>
+          <span>{garmentTitle || garmentId || "GARMENT"} / SIZE {selectedSize || "NOT SELECTED"}</span>
           <span>
             {(fit?.overall_score ?? fitScore) === null
               ? fit?.status === "insufficient_data" || fit?.confidence === "insufficient_data" ? "FIT / INSUFFICIENT DATA" : "FIT SCORE / NOT YET GENERATED"

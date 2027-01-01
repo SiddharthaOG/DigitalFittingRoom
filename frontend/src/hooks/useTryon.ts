@@ -100,6 +100,12 @@ function isUnknownSubmissionStatus(
   return status === "submission_unknown" || (submissionState === "unknown" && jobConfirmed !== true);
 }
 
+function isRetryablePollError(error: unknown): boolean {
+  if (!isApiError(error)) return true;
+  if (error.status === undefined) return true;
+  return error.status === 408 || error.status === 429 || error.status >= 500;
+}
+
 function normalizeError(error: unknown): Pick<TryonFlowState, "error" | "errorCode" | "lastErrorCode"> {
   if (isApiError(error)) {
     const allowed: ApiErrorCode[] = ["validation", "provider_busy", "timeout", "submission_unknown", "general"];
@@ -226,11 +232,13 @@ function useTryonImplementation(onReveal?: () => void) {
       }));
     }, POLL_TIMEOUT_MS);
 
+    let consecutivePollFailures = 0;
     const poll = async () => {
       if (operationRef.current !== operation) return;
       try {
         const result = await getTryon(tryonId, controller.signal);
         if (operationRef.current !== operation) return;
+        consecutivePollFailures = 0;
 
         if (isUnknownSubmissionStatus(result.status, result.provider_submission_state, result.provider_job_confirmed)) {
           clearPollTimers();
@@ -308,13 +316,30 @@ function useTryonImplementation(onReveal?: () => void) {
           providerSubmissionState: result.provider_submission_state ?? current.providerSubmissionState,
           providerJobConfirmed: result.provider_job_confirmed ?? current.providerJobConfirmed,
           lastErrorCode: result.last_error_code ?? null,
+          error: null,
+          errorCode: null,
         }));
         pollTimerRef.current = window.setTimeout(poll, POLL_INTERVAL_MS);
       } catch (error) {
         if (operationRef.current !== operation || controller.signal.aborted) return;
+        if (isRetryablePollError(error)) {
+          const retryDelay = Math.min(10_000, POLL_INTERVAL_MS * 2 ** Math.min(consecutivePollFailures, 2));
+          consecutivePollFailures += 1;
+          const normalized = normalizeError(error);
+          setState((current) => ({
+            ...current,
+            status: "processing",
+            stage: "processing",
+            error: "Connection interrupted. Checking the existing fitting status again…",
+            errorCode: null,
+            lastErrorCode: normalized.lastErrorCode ?? current.lastErrorCode,
+          }));
+          // Retry only GET /tryons. Never repeat the provider submission POST here.
+          pollTimerRef.current = window.setTimeout(poll, retryDelay);
+          return;
+        }
         clearPollTimers();
         const normalized = normalizeError(error);
-        // Never auto-resubmit POST /tryons after a poll failure.
         setState((current) => ({
           ...current,
           status: "error",
