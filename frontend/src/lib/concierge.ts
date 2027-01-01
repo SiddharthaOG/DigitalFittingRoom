@@ -120,8 +120,8 @@ async function postConciergeQuestion(payload: ConciergeAskRequest, signal?: Abor
 
   if (response.status === 404 || response.status === 405) return null;
   if (!response.ok) {
-    const detail = await response.json().catch(() => null) as { detail?: string } | null;
-    throw new Error(detail?.detail || `The concierge service returned ${response.status}.`);
+    const detail = await response.json().catch(() => null) as { detail?: string; error?: string } | null;
+    throw new Error(detail?.detail || detail?.error || `The concierge service returned ${response.status}.`);
   }
   return response.json() as Promise<ConciergeAskResponse>;
 }

@@ -618,6 +618,36 @@ def test_concierge_identifies_custom_garment_details_as_unverified(client):
     assert "not a fit recommendation" in response.json()["disclaimer"].lower()
 
 
+def test_concierge_answers_style_from_catalogue_without_encoding_artifacts(client):
+    test_client, _ = client
+    response = test_client.post(
+        "/concierge/ask",
+        json={"question": "What style is this?", "garment_id": "shirt-blue"},
+    )
+
+    assert response.status_code == 200, response.text
+    answer = response.json()["answer"]
+    assert 'style tag "everyday"' in answer
+    assert chr(0xFFFD) not in answer
+
+
+def test_concierge_ignores_a_selected_size_not_in_the_catalogue(client):
+    test_client, _ = client
+    response = test_client.post(
+        "/concierge/ask",
+        json={
+            "question": "What size measurements are listed?",
+            "garment_id": "shirt-blue",
+            "selected_size": "XXL",
+        },
+    )
+
+    assert response.status_code == 200, response.text
+    answer = response.json()["answer"]
+    assert "No available size is currently selected." in answer
+    assert "chest: 102 cm" not in answer
+
+
 def test_concierge_rejects_unknown_catalogue_garment(client):
     test_client, _ = client
     response = test_client.post(
